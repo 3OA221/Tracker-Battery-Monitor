@@ -1,0 +1,7 @@
+# Own device IDs, settings and other people's code stay off GitHub. The .exe goes in a release.
+/TrackerBatteryMonitor/
+/research/
+/src/Tests.cs
+/mockup.html
+/*.png
+/build.ps1

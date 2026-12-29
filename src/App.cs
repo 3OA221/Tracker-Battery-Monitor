@@ -1,0 +1,576 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Path = System.Windows.Shapes.Path;
+
+[assembly: AssemblyTitle("Tracker Battery Monitor")]
+[assembly: AssemblyProduct("Tracker Battery Monitor")]
+[assembly: AssemblyVersion("1.0.0.0")]
+// Shown in the .exe's Properties. The font asks for this line, nothing else in here is someone else's work.
+[assembly: AssemblyCopyright("Geist font: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font), SIL Open Font License 1.1, https://openfontlicense.org")]
+
+namespace TBM
+{
+    public static class Look
+    {
+        public static readonly Brush Win = B("#141518"), Ink = B("#F6F7F8"), Text = B("#CFD2D6"), Soft = B("#8D9299"), Box = B("#4B4F56"), Line = B("#292C31"), Hover = B("#202327"), Press = B("#2B2E33"),
+            Blue = B("#3FB0EA"), Amber = B("#F5A93A"), White = B("#E6E8EA"), White2 = B("#A6ABB1");
+        public static readonly FontFamily Geist = new FontFamily(new Uri("pack://application:,,,/"), "./fonts/#Geist, Segoe UI");
+        static ResourceDictionary styles;
+
+        static Brush B(string c) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(c)); b.Freeze(); return b; }
+        public static Style Style(string key) { if (styles == null) using (Stream s = Res("styles.xaml")) styles = (ResourceDictionary)XamlReader.Load(s); return (Style)styles[key]; }
+        public static Stream Res(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceStream(name); }
+
+        // Every hover note in the app's own look, quick, long enough on screen to read, and beside what it is about.
+        public static void Tips(Application app)
+        {
+            var s = new Style(typeof(ToolTip), Style("Tip")); s.Setters.Add(new Setter(Control.FontFamilyProperty, Geist)); app.Resources[typeof(ToolTip)] = s;
+            ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(30000));
+            ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(150));
+            ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(400)); // going from one to the next has no wait at all
+            EventManager.RegisterClassHandler(typeof(FrameworkElement), ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((o, e) => { if (o == e.Source) Beside((FrameworkElement)o); }));
+        }
+
+        // Snug to the right of the text or field. A row's icon has its note on the left, or it would cover the name.
+        public static void Beside(FrameworkElement e)
+        {
+            bool left = (ToolTipService.GetPlacementTarget(e) ?? e) is Border;
+            ToolTipService.SetPlacement(e, left ? PlacementMode.Left : PlacementMode.Right); ToolTipService.SetHorizontalOffset(e, left ? -6 : 6);
+        }
+
+        public static TextBlock T(string text, Brush color, double size = 14, bool bold = false)
+        {
+            return new TextBlock { Text = text, Foreground = color, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
+        }
+
+        // Root of every window: Geist, tabular figures and the same frame.
+        public static Border Frame(UIElement child, Brush line)
+        {
+            var b = new Border { Background = Win, BorderBrush = line, BorderThickness = new Thickness(1), Child = child, UseLayoutRounding = true, SnapsToDevicePixels = true };
+            System.Windows.Documents.TextElement.SetFontFamily(b, Geist);
+            System.Windows.Documents.TextElement.SetFontSize(b, 14);
+            System.Windows.Documents.Typography.SetNumeralAlignment(b, FontNumeralAlignment.Tabular);
+            TextOptions.SetTextFormattingMode(b, TextFormattingMode.Ideal);
+            b.MouseLeftButtonDown += (s, e) => Leave(b);
+            return b;
+        }
+
+        // The colour never changes, only the State text does.
+        public static FrameworkElement Icon(string[] icon, double size)
+        {
+            var c = new Canvas { Width = 24, Height = 24 };
+            if (icon[3] != "") c.Children.Add(Lines(icon[3], 24, 1.9, White2));
+            c.Children.Add(new Path { Data = Geometry.Parse(icon[2]), Fill = White });
+            if (icon[5] != "") c.Children.Add(new Path { Data = Geometry.Parse(icon[5]), Fill = B(icon[6]) });
+            var box = new Viewbox { Width = size, Height = size, Child = c, RenderTransformOrigin = new Point(0.5, 0.5) };
+            if (icon[4] != "") box.RenderTransform = new ScaleTransform(-1, 1);
+            return box;
+        }
+
+        public static Path Lines(string data, double size, double width, Brush color)
+        {
+            return new Path { Data = Geometry.Parse(data), Stroke = color, StrokeThickness = width, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, Width = size, Height = size };
+        }
+
+        public const string Cross = "M4 4 14 14M14 4 4 14", Dash = "M4 9H14", Info = "M9 1.5A7.5 7.5 0 1 1 9 16.5A7.5 7.5 0 1 1 9 1.5M9 8.3V12.6M9 5.4V5.5", More = "M7 4.5 11.5 9 7 13.5", Back = "M4 3.8V7.3H7.5M4.3 7.1A5.6 5.6 0 1 1 3.7 10.6",
+            Before = "M11 4.5 6.5 9 11 13.5", YearBefore = "M8.5 4.5 4 9 8.500 13.5M13.5 4.5 9 9 13.5 13.5", YearAfter = "M4.5 4.5 9 9 4.5 13.5M9.5 4.5 14 9 9.5 13.5", Month = "M3 4.5H15V15H3ZM3 8H15M6 2.5V5.5M12 2.5V5.5";
+
+        // Clicking into a field, or tabbing to it, selects all of it, so typing replaces it. A second click in a name puts the cursor there.
+        public static TextBox Field(string name, bool number = false)
+        {
+            var t = new TextBox { Style = Style("Field") }; AutomationProperties.SetName(t, name);
+            if (number) { t.Width = 44; t.Padding = new Thickness(0); t.TextAlignment = TextAlignment.Center; }
+            t.PreviewMouseLeftButtonDown += (s, e) => { if (number || !t.IsKeyboardFocusWithin) { e.Handled = true; t.Focus(); t.SelectAll(); } }; // a full number field without a selection takes no digits
+            t.ContextMenu = null; // it would take the focus, and that saves the field
+            t.GotKeyboardFocus += (s, e) => t.SelectAll();
+            return t;
+        }
+        public static void Fill(TextBox t, string text) { t.Tag = text; if (t.Text != text) { t.Text = text; t.CaretIndex = text.Length; } }
+        public static bool Typed(TextBox t) { return t.Text != (string)t.Tag; }
+        // Leaves the field, as clicking next to it does.
+        public static void Leave(DependencyObject o) { Window w = System.Windows.Window.GetWindow(o); if (w == null) return; FocusManager.SetFocusedElement(w, w); Keyboard.Focus(w); }
+
+        public static Button Glyph(string data, string name, Action click)
+        {
+            Button b = Button(Lines(data, 18, 1.6, Ink), Ink, new Thickness(0), click); b.Width = 34; b.Height = 32; b.HorizontalContentAlignment = HorizontalAlignment.Center;
+            AutomationProperties.SetName(b, name); if (data != Cross && data != Dash) b.ToolTip = name; return b;
+        }
+
+        // A calendar that drops down from a button. Today is the last day it offers.
+        public static Popup Calendar(Button under, Func<DateTime?> get, Action<DateTime> pick)
+        {
+            var p = new Popup { PlacementTarget = under, Placement = PlacementMode.Bottom, VerticalOffset = 4, StaysOpen = false, AllowsTransparency = true };
+            var title = T("", Ink, 14, true); title.HorizontalAlignment = HorizontalAlignment.Center; var days = new UniformGrid { Columns = 7, Rows = 7 };
+            DateTime month = DateTime.Today; int start = (int)CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek; Button focus = null; Action close = () => { p.IsOpen = false; under.Focus(); };
+            Action<DateTime> show = to =>
+            {
+                DateTime now = DateTime.Today, first = new DateTime(2010, 1, 1); month = to > now ? now : to < first ? first : to; month = month.AddDays(1 - month.Day);
+                DateTime? chosen = get(); title.Text = month.ToString("MMMM yyyy", CultureInfo.InvariantCulture); days.Children.Clear(); focus = null;
+                for (int i = 0; i < 7; i++) { var t = T(((DayOfWeek)((start + i) % 7)).ToString().Substring(0, 2), Soft, 12); t.HorizontalAlignment = HorizontalAlignment.Center; days.Children.Add(t); }
+                for (int i = ((int)month.DayOfWeek - start + 7) % 7; i > 0; i--) days.Children.Add(new Border());
+                for (DateTime x = month; x.Month == month.Month; x = x.AddDays(1))
+                {
+                    DateTime day = x; Button b = Button(day.Day.ToString(), day > now ? Box : day == chosen ? Ink : Text, new Thickness(0), () => { close(); pick(day); });
+                    b.Width = 34; b.Height = 32; b.HorizontalContentAlignment = HorizontalAlignment.Center; b.IsEnabled = day <= now; AutomationProperties.SetName(b, day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
+                    if (day == chosen) { b.Background = Press; b.BorderBrush = Box; b.BorderThickness = new Thickness(1); }
+                    if (focus == null || day == chosen) focus = b; days.Children.Add(b);
+                }
+            };
+            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            Action<string, string, int, Dock> arrow = (data, name, months, side) => { Button b = Glyph(data, name, () => show(month.AddMonths(months))); b.ToolTip = null; DockPanel.SetDock(b, side); top.Children.Add(b); };
+            arrow(YearBefore, "Previous year", -12, Dock.Left); arrow(Before, "Previous month", -1, Dock.Left); arrow(YearAfter, "Next year", 12, Dock.Right); arrow(More, "Next month", 1, Dock.Right); top.Children.Add(title);
+            var all = new StackPanel { Margin = new Thickness(10) }; all.Children.Add(top); all.Children.Add(days);
+            Border frame = Frame(all, Box); frame.CornerRadius = new CornerRadius(6); p.Child = frame;
+            frame.MouseLeftButtonDown += (s, e) => { e.Handled = true; focus.Focus(); }; // or it would drag the window, and Esc would close the details
+            frame.KeyDown += (s, e) => { if (e.Key == Key.Escape) { e.Handled = true; close(); } };
+            p.Opened += (s, e) => { under.IsHitTestVisible = false; focus.Focus(); }; p.Closed += (s, e) => under.IsHitTestVisible = true; // a click on the button closes it instead of opening it again
+            under.Click += (s, e) => { show(get() ?? DateTime.Today); p.IsOpen = true; };
+            return p;
+        }
+
+        public static Button Button(object content, Brush color, Thickness pad, Action click)
+        {
+            var b = new Button { Content = content, Style = Style("Flat"), Foreground = color, Padding = pad };
+            b.Click += (s, e) => click();
+            return b;
+        }
+
+        [DllImport("dwmapi")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
+
+        public static void Window(Window w)
+        {
+            w.WindowStyle = WindowStyle.None; w.ResizeMode = ResizeMode.CanMinimize; w.Background = Win;
+            w.SourceInitialized += (s, e) => { int round = 2; DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 33, ref round, 4); }; // rounded corners on Windows 11, ignored before
+        }
+    }
+
+    class Row
+    {
+        public string Id; public Border Root, Icon; public TextBox Name; public TextBlock Hint, State, Level, Left, Full; public Button More;
+    }
+
+    public class Main
+    {
+        public readonly Border Root;
+        public readonly Reader Reader;
+        public string Problem;
+        public Func<Border, string, bool, Action> Show; // opens a dialog, in the middle or where the last one that stays was put, and returns how to close it
+        public Action Close = () => { }, Minimize = () => { }, Drag = () => { };
+        readonly string file;
+        readonly StackPanel list = new StackPanel();
+        readonly TextBlock note = Look.T("", Look.Soft, 13), doing = Look.T("", Look.Soft, 13), session = Look.T("", Look.Soft, 13);
+        readonly Dictionary<string, Row> rows = new Dictionary<string, Row>();
+        string down; // the row the mouse button went down on
+
+        public Main(Reader reader, string file)
+        {
+            Reader = reader; this.file = file;
+            var all = new StackPanel();
+            var top = new DockPanel { Margin = new Thickness(23, 16, 14, 0), Background = Brushes.Transparent };
+            foreach (var b in new[] { Look.Glyph(Look.Cross, "Close", () => Close()), Look.Glyph(Look.Dash, "Minimise", () => Minimize()), Look.Glyph(Look.Info, "Battery care and information", () => Open(InfoSheet, "Information")) }) { DockPanel.SetDock(b, Dock.Right); top.Children.Add(b); }
+            top.Children.Add(Look.T("Tracker Battery Monitor", Look.Ink, 18, true));
+            top.MouseLeftButtonDown += (s, e) => Drag();
+            all.Children.Add(top);
+            var head = Cells(); string[] names = { "", "Device", "State", "Battery", "Time left", "To full" };
+            for (int i = 1; i < names.Length; i++) { var t = Look.T(names[i], Look.Soft, 13); string tip; if (Tips.TryGetValue(names[i], out tip)) t.ToolTip = tip; t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new Thickness(i == 1 ? 11 : 14, 0, 0, 0); Put(head, t, i); }
+            head.Margin = new Thickness(14, 18, 14, 0);
+            all.Children.Add(head); all.Children.Add(new Border { Height = 1, Background = Look.Line, Margin = new Thickness(0, 11, 0, 8) }); list.Margin = new Thickness(14, 0, 14, 0); all.Children.Add(list);
+            note.Margin = new Thickness(23, 10, 23, 0); note.TextWrapping = TextWrapping.Wrap; all.Children.Add(note);
+            var bar = new DockPanel { Margin = new Thickness(23, 11, 23, 12) }; DockPanel.SetDock(session, Dock.Right); bar.Children.Add(session); bar.Children.Add(doing);
+            doing.HorizontalAlignment = HorizontalAlignment.Left; doing.ToolTip = "The app reads again every 30 seconds while it's open."; session.ToolTip = "When your devices were last connected in VR and for how long, from SteamVR's log.";
+            all.Children.Add(new Border { Child = bar, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 14, 0, 0) });
+            Root = Look.Frame(all, Look.Line); Root.Width = 612;
+            Root.PreviewMouseLeftButtonDown += (s, e) => down = null;
+            Refresh();
+        }
+
+        static Grid Cells()
+        {
+            var g = new Grid();
+            foreach (double w in new double[] { 50, 0, 100, 78, 90, 82, 34 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
+            return g;
+        }
+        static void Put(Grid g, UIElement e, int col, int row = 0) { Grid.SetColumn(e, col); Grid.SetRow(e, row); g.Children.Add(e); }
+
+        // Where each number comes from, shown when you hover over it.
+        static readonly Dictionary<string, string> Tips = new Dictionary<string, string> {
+            { "Battery", "Read from the device itself. With a ~ it's an estimate." },
+            { "Time left", "Playtime until it shuts off, based on how long its full charge lasts." },
+            { "To full", "Charging time until 100%, based on how long its full charge takes." },
+            { "Full charge lasts", "Playtime from 100% until it shuts off. Type your own time, and the arrow brings back the app's: measured if it can, otherwise worked out from the model and its age." },
+            { "Full charge takes", "Charging time from where it shuts off up to 100%. Measured by the app once it can, until then what the maker says or the speed of a VIVE Tracker 3.0 on a PC." },
+            { "Shuts off at", "The charge at which the device turns itself off. Usually 5 to 7% when it's new, and around 15% for older trackers. Set it to what you see yourself, and the arrow brings back the app's guess." },
+            { "Measured playtime", "How long a full charge really lasts, measured by the app: the level before you play, the time you played from SteamVR's log, and the level when you plug it in again. Open the app before and after playing, and once while playing if you want it exact." },
+            { "Measured charging", "How long a full charge really takes, measured by the app. Keep it open while charging, or open it twice with at least 15% in between." },
+            { "Battery condition", "How long a full charge lasts now, compared to when it was new." },
+            { "Loses per year", "The playtime it has lost since it was new, divided by its age. Shown once it's a year old." },
+            { "Full charge in a year", "How long a full charge should last a year from now, if it keeps losing the same amount." },
+            { "Model", "The name it gives itself in SteamVR." },
+            { "Dongle ID", "The USB receiver it last connected to, from SteamVR's log." },
+            { "Firmware", "The date of the software on it. The app can only read this over a USB cable." },
+            { "Charging limits", "The fastest it lets itself charge and the voltage it stops at. Set in the factory, read from SteamVR's copy." },
+        };
+
+        static readonly string[] Care = {
+                "Batteries wear out fastest when they sit full or get warm. Charge your trackers for the next session, but don't store them full.",
+                "If you won't play for a while, switch them off partly charged. Around half is ideal for a long break, with a top-up every six months or so.",
+                "Charging a little and often is easier on them than running them empty." },
+            Know = {
+                "Time left counts down to the point where a device shuts itself off, which comes earlier as it ages. You can adjust that point in its details.",
+                "A tracker that dies while it still shows plenty of charge has a worn battery and is due for a replacement.",
+                "The app can learn your real playtime and charging time. Have it open before and after you play, and while you charge.",
+                "A ~ marks an estimate. Controllers can only be read in SteamVR, so while it's closed the app works out their charge from your last session.",
+                "Not seen means a device is off or out of reach. Start SteamVR, or plug the tracker into your PC." };
+
+        public Border InfoSheet(Func<Action> close)
+        {
+            var notify = new CheckBox { Style = Look.Style("Tick"), Content = "Notify when all trackers are charged", IsChecked = Reader.Store.Notify, ToolTip = "Works while the app is open or minimised.", HorizontalAlignment = HorizontalAlignment.Left };
+            notify.Click += (s, e) => { Reader.Store.Notify = notify.IsChecked == true; Save(); Refresh(); };
+            var p = new StackPanel { Margin = new Thickness(0, 0, 8, -8) }; p.Children.Add(Split());
+            foreach (string[] part in new[] { Care, Know })
+            {
+                var h = Look.T(part == Care ? "Battery Care" : "Knowledge base", Look.Ink, 16, true); h.Margin = new Thickness(0, part == Care ? 0 : 14, 0, 12); p.Children.Add(h);
+                foreach (string s in part) { var t = Look.T(s, Look.Text); t.TextWrapping = TextWrapping.Wrap; t.LineHeight = 20; t.Margin = new Thickness(0, 0, 0, 8); p.Children.Add(t); }
+            }
+            return Sheet(null, notify, p, 500, close);
+        }
+        // Only once. Closing it leaves the notification as it is.
+        public void Welcome() { Reader.Store.Asked = true; Save(); Open(WelcomeSheet, "Notifications"); }
+        public Border WelcomeSheet(Func<Action> close)
+        {
+            var p = new StackPanel { Margin = new Thickness(0, 0, 8, -4) }; var t = Look.T("Get a Windows notification once all your trackers are charged. It works while the app is open or minimised, and you can change it later under the info icon.", Look.Text); t.TextWrapping = TextWrapping.Wrap; t.LineHeight = 20; p.Children.Add(t);
+            var both = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) }; p.Children.Add(both);
+            foreach (bool x in new[] { false, true })
+            {
+                bool on = x; Button b = Look.Button(on ? "Notify me" : "Not now", on ? Look.Ink : Look.Text, new Thickness(14, 0, 14, 0), () => { Reader.Store.Notify = on; Save(); close()(); });
+                b.Height = 32; b.BorderBrush = Look.Box; b.BorderThickness = new Thickness(1); b.Margin = new Thickness(8, 0, 0, 0); if (on) b.Background = Look.Press; both.Children.Add(b);
+            }
+            return Sheet("Notifications", null, p, 400, close);
+        }
+
+        static Border Split() { return new Border { Height = 1, Background = Look.Line, Margin = new Thickness(0, 0, 0, 16) }; }
+
+        public void Save()
+        {
+            if (file == null) return;
+            try { lock (Reader.Gate) Reader.Store.Save(file); if (Problem == NoSave) Problem = null; }
+            catch (IOException) { Problem = NoSave; }
+            catch (UnauthorizedAccessException) { Problem = NoSave; }
+        }
+        const string NoSave = "Can't save next to the app. Move it to a folder you can write to.";
+
+        Saved Dev(string id) { return Reader.Store.Devices[id]; }
+
+        // Trackers first, then controllers, each by its full name.
+        public void Refresh() { lock (Reader.Gate) { Draw(); if (shown != null) shown(); } }
+        Action shown; // keeps open details up to date
+
+        void Draw()
+        {
+            foreach (string id in rows.Keys.ToList()) if (!Reader.Store.Devices.ContainsKey(id)) rows.Remove(id);
+            foreach (string id in Reader.Store.Devices.Keys.ToList()) if (!rows.ContainsKey(id)) rows[id] = NewRow(id);
+            var order = rows.Values.OrderBy(r => Reader.IsTracker(Dev(r.Id)) ? 0 : 1).ThenBy(r => Dev(r.Id).Model).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
+            if (!order.Select(r => (UIElement)r.Root).SequenceEqual(list.Children.Cast<UIElement>())) { list.Children.Clear(); foreach (Row r in order) list.Children.Add(r.Root); }
+            foreach (Row r in order) Fill(r);
+            Session last = Reader.Last(); doing.Text = Reader.Doing; session.Text = last == null ? "" : last.Open ? "In VR for " + Calc.Time((int)(last.End - last.Start).TotalMinutes) : "Last VR session " + When(last);
+            note.Text = Problem ?? (rows.Count == 0 && Reader.Doing != "Reading…" ? "No trackers or controllers found. Plug one in or open SteamVR." : "");
+            note.Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        static string When(Session s) { return s.Start.ToString("d MMM", CultureInfo.InvariantCulture) + ", " + Calc.Time((int)(s.End - s.Start).TotalMinutes); }
+
+        void Fill(Row r)
+        {
+            Saved d = Dev(r.Id); Status s; if (!Reader.Status.TryGetValue(r.Id, out s)) s = new Status { Busy = true };
+            r.Icon.Child = Look.Icon(Icons.For(d), 26);
+            DateTime now = DateTime.Now; string est = s.Estimated ? "~" : "";
+            r.State.Text = !s.Level.HasValue ? (s.Busy ? "Reading…" : "Not seen") : s.Full ? "Charged" : s.Charging ? "Charging" : s.Low ? "Low" : "On battery";
+            r.State.Foreground = !s.Level.HasValue ? Look.Soft : s.Full ? Look.Ink : s.Charging ? Look.Blue : s.Low ? Look.Amber : Look.Text;
+            r.Level.Text = s.Level.HasValue ? est + s.Level + "%" : "–";
+            r.Level.Foreground = s.Level.HasValue ? Look.Ink : Look.Soft;
+            r.Left.Text = s.Level.HasValue ? est + Calc.Time(Calc.Left(s.Level.Value, Calc.Life(d, now), Calc.Shut(d, now))) : "–";
+            r.Full.Text = !s.Level.HasValue ? "–" : s.Level >= Calc.FullAt ? "Full" : Calc.Swaps(d) ? "–" : est + Calc.Time(Calc.ToFull(s.Level.Value, Calc.Take(d, now), Calc.Shut(d, now)));
+            bool charging = s.Level.HasValue && s.Charging;
+            r.Left.Foreground = !s.Level.HasValue || (charging && !s.Full) ? Look.Soft : Look.Text;
+            r.Full.Foreground = charging && !s.Full ? Look.Text : Look.Soft;
+        }
+
+        Row NewRow(string id)
+        {
+            var r = new Row { Id = id, Icon = new Border { Width = 36, Height = 32, CornerRadius = new CornerRadius(5), Background = Brushes.Transparent, Focusable = true, FocusVisualStyle = Look.Style("Ring"), ToolTip = "Choose an icon" }, State = Look.T("", Look.Text), Level = Look.T("", Look.Ink, 14, true), Left = Look.T("", Look.Text), Full = Look.T("", Look.Text) };
+            var g = Cells();
+            Put(g, r.Icon, 0); AutomationProperties.SetName(r.Icon, "Icon of " + id);
+            r.Icon.HorizontalAlignment = HorizontalAlignment.Left;
+            r.Icon.MouseEnter += (s, e) => r.Icon.Background = Look.Press; r.Icon.MouseLeave += (s, e) => r.Icon.Background = Brushes.Transparent;
+            r.Icon.KeyDown += (s, e) => { if (e.Key == Key.Enter || e.Key == Key.Space) { e.Handled = true; ChooseIcon(id); } };
+            r.Name = Look.Field("Name of " + id); r.Name.Text = Dev(id).Name ?? ""; r.Name.MaxLength = 24; r.Name.FontWeight = FontWeights.Medium;
+            r.Hint = Look.T(id, Look.Ink); r.Hint.FontWeight = FontWeights.Medium; r.Hint.Margin = new Thickness(11, 0, 0, 0); r.Hint.IsHitTestVisible = false;
+            Action named = () => { bool none = r.Name.Text == ""; r.Hint.Visibility = none ? Visibility.Visible : Visibility.Hidden; r.Name.ToolTip = none ? null : id; }; named(); // the full name only needs a note once it is covered
+            r.Name.TextChanged += (s, e) => named();
+            r.Name.LostKeyboardFocus += (s, e) => Rename(r);
+            r.Name.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Rename(r); Look.Leave(r.Name); } };
+            Put(g, r.Name, 1); Put(g, r.Hint, 1);
+            int col = 2;
+            foreach (TextBlock t in new[] { r.State, r.Level, r.Left, r.Full })
+            {
+                t.Margin = new Thickness(14, 0, 0, 0); Put(g, t, col++);
+            }
+            r.More = Look.Glyph(Look.More, "Details of " + id, () => Details(id)); r.More.Width = r.More.Height = 28; r.More.Opacity = 0.45; r.More.ToolTip = null; Put(g, r.More, 6);
+            r.Root = new Border { Child = g, CornerRadius = new CornerRadius(7), Padding = new Thickness(4, 5, 0, 5), Margin = new Thickness(0, 0, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+            r.Root.MouseEnter += (s, e) => { r.Root.Background = Look.Hover; r.More.Opacity = 1; };
+            r.Root.MouseLeave += (s, e) => { r.Root.Background = Brushes.Transparent; r.More.Opacity = 0.45; };
+            // One click anywhere that is not a field or a button. Those keep the click to themselves.
+            r.Root.MouseLeftButtonDown += (s, e) => down = id;
+            r.Root.MouseLeftButtonUp += (s, e) =>
+            {
+                if (down != id) return;
+                down = null; var at = e.OriginalSource as Visual;
+                if (at != null && r.Icon.IsAncestorOf(at)) ChooseIcon(id); else Details(id);
+            };
+            return r;
+        }
+
+        void Rename(Row r)
+        {
+            string name = r.Name.Text.Trim();
+            if (name == (Dev(r.Id).Name ?? "")) return;
+            Dev(r.Id).Name = name == "" ? null : name; Save(); Refresh();
+        }
+
+        Border Sheet(string title, FrameworkElement icon, UIElement body, double width, Func<Action> close)
+        {
+            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 18), Background = Brushes.Transparent };
+            var x = Look.Glyph(Look.Cross, "Close", () => close()()); DockPanel.SetDock(x, Dock.Right); top.Children.Add(x);
+            if (icon != null) { icon.Margin = new Thickness(0, 0, 11, 0); top.Children.Add(icon); }
+            if (title != null) top.Children.Add(Look.T(title, Look.Ink, 17, true));
+            var p = new StackPanel { Margin = new Thickness(26, 20, 18, 26) }; p.Children.Add(top); p.Children.Add(body);
+            var b = Look.Frame(p, Look.Box); b.Width = width; return b;
+        }
+
+        void Open(Func<Func<Action>, Border> build, string title, bool stays = false) { Action done = () => { }; Border b = build(() => done); done = Show(b, title, stays); }
+
+        string Title(string id) { return Dev(id).Name == null ? id : Dev(id).Name + "  " + id; }
+
+        public void Details(string id) { Open(c => DetailsSheet(id, c), id, true); }
+        public void ChooseIcon(string id) { Open(c => IconSheet(id, c), id); }
+        public Border IconSheet(string id, Func<Action> close)
+        {
+            Saved d = Dev(id); string now = Icons.For(d)[0]; var g = new UniformGrid { Columns = 5, Margin = new Thickness(-6, 0, 2, 0) };
+            foreach (string[] icon in Icons.All)
+            {
+                string[] me = icon;
+                var p = new StackPanel(); p.Children.Add(Look.Icon(icon, 40));
+                var t = Look.T(icon[1], icon[0] == now ? Look.Ink : Look.Soft, 13); t.TextWrapping = TextWrapping.Wrap; t.TextAlignment = TextAlignment.Center; t.Height = 34; t.Margin = new Thickness(0, 10, 0, 0); p.Children.Add(t);
+                // Choosing the icon that fits the model anyway leaves it on automatic.
+                var b = Look.Button(p, Look.Text, new Thickness(4, 14, 4, 8), () => { d.Icon = me[0] == Icons.Auto(d.Model ?? "") ? null : me[0]; Save(); Refresh(); close()(); });
+                b.HorizontalContentAlignment = HorizontalAlignment.Center; b.Margin = new Thickness(3); AutomationProperties.SetName(b, icon[1]);
+                if (icon[0] == now) b.Background = Look.Hover;
+                g.Children.Add(b);
+            }
+            return Sheet("Choose an icon", null, g, 560, close);
+        }
+
+        // A thin line between groups.
+        static void Gap(Grid g) { int n = g.RowDefinitions.Count; g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(25) }); var l = new Border { Height = 1, Background = Look.Line }; Grid.SetColumnSpan(l, 2); Put(g, l, 0, n); }
+        static Grid Table(double right) { var g = new Grid { Margin = new Thickness(0, 0, 6, 0) }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(right) }); return g; }
+        // Only the label shows the note, beside the value so it covers neither.
+        static void Add(Grid g, string label, FrameworkElement value, string tip)
+        {
+            int n = g.RowDefinitions.Count; g.RowDefinitions.Add(new RowDefinition { MinHeight = 33 });
+            TextBlock t = Look.T(label, Look.Soft); 
+            var line = new Border { Background = Brushes.Transparent, ToolTip = tip, HorizontalAlignment = HorizontalAlignment.Left, Child = t }; AutomationProperties.SetHelpText(value, tip); ToolTipService.SetPlacementTarget(line, value); if (!(value is TextBox)) value.HorizontalAlignment = HorizontalAlignment.Left;
+            line.MouseEnter += (s, e) => t.Foreground = Look.Ink; line.MouseLeave += (s, e) => t.Foreground = Look.Soft;
+            Put(g, line, 0, n); Put(g, value, 1, n);
+        }
+
+        public Border DetailsSheet(string id, Func<Action> close)
+        {
+            Saved d = Dev(id); var g = Table(200); Action fill = null;
+            TextBox shut = Look.Field("Shuts off at, percent", true); shut.MaxLength = 2;
+            var values = new List<TextBlock>();
+            var read = Look.T("", Look.Ink); read.Margin = new Thickness(11, 0, 0, 0);
+            // Same box as a field. The arrow is grey while there is nothing to bring back.
+            Func<Panel, string, string, Action, Path> reset = (p, label, note, clear) =>
+            {
+                Button b = Look.Glyph(Look.Back, note, () => { clear(); Save(); Refresh(); fill(); }); AutomationProperties.SetName(b, "Reset " + label);
+                b.Width = b.Height = 32; b.BorderBrush = Look.Box; b.BorderThickness = new Thickness(1); b.Margin = new Thickness(p.Children[p.Children.Count - 1] is Button ? 8 : 2, 0, 0, 0); p.Children.Add(b); return (Path)b.Content;
+            };
+            const string own = "Back to the app's own"; Path resetMade = null; TextBlock made = Look.T("", Look.Ink);
+            if (d.MadeRead) Add(g, "Manufacturer Date", read, "The day the tracker was put together at the factory. It's stored in the tracker, and SteamVR keeps a copy that the app reads.");
+            else
+            {
+                var inside = new DockPanel(); Path small = Look.Lines(Look.Month, 18, 1.4, Look.Soft); DockPanel.SetDock(small, Dock.Right); inside.Children.Add(small); inside.Children.Add(made);
+                Button date = Look.Button(inside, Look.Ink, new Thickness(10, 0, 8, 0), () => { }); date.Width = 158; date.Height = 32; date.HorizontalContentAlignment = HorizontalAlignment.Stretch; date.BorderBrush = Look.Box; date.BorderThickness = new Thickness(1); AutomationProperties.SetName(date, "Manufacturer Date");
+                var pick = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) }; pick.Children.Add(date);
+                resetMade = reset(pick, "Manufacturer Date", "Clear the date", () => d.Made = null);
+                pick.Children.Add(Look.Calendar(date, () => Calc.Made(d), day => { d.Made = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); Save(); Refresh(); fill(); }));
+                Add(g, "Manufacturer Date", pick, "This device doesn't report a date, so pick it yourself. The day you bought it is close enough. The app uses it to work out how long a full charge lasts.");
+            }
+            Action<string> line = label =>
+            {
+                var t = Look.T("", Look.Ink); t.Margin = new Thickness(11, 0, 0, 0); values.Add(t);
+                int isNew, wears; Add(g, label, t, Tips[label] + (label == "Battery condition" && Calc.Spec(d, out isNew, out wears) ? " A new one lasts about " + Calc.Time(isNew) + "." : ""));
+            };
+            TextBox h = Look.Field("Full charge lasts, hours", true), min = Look.Field("Full charge lasts, minutes", true); h.MaxLength = min.MaxLength = 2;
+            Action setLife = () =>
+            {
+                int a, b; string hours = h.Text.Trim(), minutes = min.Text.Trim();
+                if (!Look.Typed(h) && !Look.Typed(min)) return;
+                if (hours + minutes == "") d.Life = null;
+                else if (int.TryParse(hours == "" ? "0" : hours, out a) && int.TryParse(minutes == "" ? "0" : minutes, out b) && a >= 0 && a <= 50 && b >= 0 && b < 60 && a * 60 + b >= 30 && a * 60 + b != Calc.Life(d, DateTime.Now)) d.Life = a * 60 + b;
+                Save(); Refresh(); fill();
+            };
+            foreach (TextBox t in new[] { h, min })
+            {
+                TextBox me = t, other = t == h ? min : h;
+                me.LostKeyboardFocus += (s, e) => { if (e.NewFocus != other) setLife(); }; // wait until both halves are typed
+                me.KeyDown += (s, e) => { if (e.Key == Key.Enter) { setLife(); Look.Leave(me); } };
+            }
+            var lasts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) }; lasts.Children.Add(h); lasts.Children.Add(Unit("h")); lasts.Children.Add(min); lasts.Children.Add(Unit("m"));
+            Path resetLife = reset(lasts, "Full charge lasts", own, () => d.Life = null); Add(g, "Full charge lasts", lasts, Tips["Full charge lasts"]);
+            line("Full charge takes");
+            Action<int?> shutAt = v =>
+            {
+                int before = Calc.Shut(d, DateTime.Now); d.Shut = v;
+                int after = Calc.Shut(d, DateTime.Now);
+                if (after != before) // what was measured now covers a different stretch
+                {
+                    if (d.OwnLife.HasValue) d.OwnLife = Calc.Five(d.OwnLife.Value * (100.0 - after) / (100 - before));
+                    if (d.OwnTake.HasValue) d.OwnTake = Calc.Five(d.OwnTake.Value * (100.0 - after) / (100 - before));
+                }
+            };
+            Action setShut = () =>
+            {
+                int v; string text = shut.Text.Trim(); if (!Look.Typed(shut)) return;
+                if (text == "") shutAt(null); else if (int.TryParse(text, out v) && v >= 0 && v <= 50) shutAt(v);
+                Save(); Refresh(); fill();
+            };
+            shut.LostKeyboardFocus += (s, e) => setShut(); shut.KeyDown += (s, e) => { if (e.Key == Key.Enter) { setShut(); Look.Leave(shut); } };
+            var off = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) }; off.Children.Add(shut); off.Children.Add(Unit("%"));
+            Path resetShut = reset(off, "Shuts off at", own, () => shutAt(null)); Add(g, "Shuts off at", off, Tips["Shuts off at"]);
+            foreach (string label in new[] { "", "Measured playtime", "Measured charging", "", "Battery condition", "Loses per year", "Full charge in a year", "", "Model", "Dongle ID", "Firmware", "Charging limits" })
+                if (label == "") Gap(g); else line(label);
+            fill = () =>
+            {
+                DateTime now = DateTime.Now, m; DateTime? at = Calc.Made(d); int life = Calc.Life(d, now), fresh, wear; double? loss = Calc.LossPerYear(d, now);
+                read.Text = at.HasValue ? at.Value.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : ""; made.Text = at.HasValue ? read.Text : "Pick a date"; made.Foreground = at.HasValue ? Look.Ink : Look.Soft; Look.Fill(shut, Calc.Shut(d, now).ToString()); Look.Fill(h, (life / 60).ToString()); Look.Fill(min, (life % 60).ToString());
+                string[] v = {
+                    Calc.Swaps(d) ? "–" : (d.OwnTake.HasValue ? "" : "~") + Calc.Time(Calc.Take(d, now)),
+                    d.OwnLife.HasValue ? Calc.Time(d.OwnLife.Value) : "Not yet", d.OwnTake.HasValue ? Calc.Time(d.OwnTake.Value) : "Not yet",
+                    Calc.Spec(d, out fresh, out wear) ? Math.Min(100, life * 100 / fresh) + "%" : "–",
+                    loss.HasValue ? "~" + Math.Round(loss.Value) + " min" : "–", loss.HasValue ? "~" + Calc.Time(Math.Max(0, Calc.Five(life - loss.Value))) : "–",
+                    d.Model ?? "–", d.Dongle ?? "–", DateTime.TryParseExact(d.Firmware, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out m) ? m.ToString("MMMM yyyy", CultureInfo.InvariantCulture) : "–", d.Limits ?? "–" };
+                for (int i = 0; i < v.Length; i++) values[i].Text = v[i];
+                if (resetMade != null) resetMade.Stroke = at.HasValue ? Look.Ink : Look.Soft;
+                resetLife.Stroke = d.Life.HasValue ? Look.Ink : Look.Soft; resetShut.Stroke = d.Shut.HasValue ? Look.Ink : Look.Soft;
+            };
+            fill();
+            // Not while a field is being typed in, and no longer once the pop-up is closed.
+            shown = () => { if (PresentationSource.FromVisual(g) == null) shown = null; else if (!(g.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox)) fill(); };
+            return Sheet(Title(id), Look.Icon(Icons.For(d), 26), g, 460, close);
+        }
+
+        static TextBlock Unit(string u) { var t = Look.T(u, Look.Text); t.Margin = new Thickness(6, 0, 7, 0); return t; }
+    }
+
+    public static class Program
+    {
+        [STAThread]
+        public static void Main()
+        {
+            string file = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TrackerBatteryMonitor.json");
+            // Two copies would overwrite each other's settings, so starting it again shows the one that is already open.
+            bool first; var only = new System.Threading.Mutex(true, "TrackerBatteryMonitor " + file.ToLowerInvariant().Replace('\\', '/'), out first);
+            if (!first) { ShowOther(); return; }
+            var reader = new Reader(); string problem = null; // a file that could not be read is never written
+            try { reader.Store = Store.Load(file); }
+            catch (IOException) { file = null; problem = "TrackerBatteryMonitor.json can't be read right now, so names and times are missing."; }
+            catch (UnauthorizedAccessException) { file = null; problem = "TrackerBatteryMonitor.json can't be read right now, so names and times are missing."; }
+            bool found = Source.Find();
+            if (found) reader.Clean(Source.Known());
+            else { problem = "SteamVR isn't installed on this PC. The app reads the batteries through it."; reader.Doing = "Not reading."; }
+
+            var app = new Application(); Look.Tips(app);
+            var main = new Main(reader, file) { Problem = problem }; main.Save(); main.Refresh(); // the settings file is there from the first start
+            var w = new Window { Title = "Tracker Battery Monitor", Content = main.Root, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+            Look.Window(w);
+            main.Close = w.Close; main.Minimize = () => w.WindowState = WindowState.Minimized; main.Drag = () => { if (Mouse.LeftButton == MouseButtonState.Pressed) w.DragMove(); };
+            // Never blocks the main window: it can be used, minimised and closed. Opening one pop-up closes the other.
+            Window open = null; Point? spot = null; // where the user last moved the details, so the next ones open there
+            main.Show = (content, title, stays) =>
+            {
+                if (open != null) { Window old = open; open = null; old.Close(); }
+                var d = new Window { Title = title, Content = content, Owner = w, ShowInTaskbar = false, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                Look.Window(d); if (stays && spot.HasValue) { d.WindowStartupLocation = WindowStartupLocation.Manual; d.Left = spot.Value.X; d.Top = spot.Value.Y; }
+                d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); }; // an open calendar takes the first Esc
+                d.MouseLeftButtonDown += (s, e) => { if (Mouse.LeftButton == MouseButtonState.Pressed) d.DragMove(); };
+                d.Closing += (s, e) => { Keyboard.ClearFocus(); };
+                d.Closed += (s, e) => { if (open == d) { open = null; w.Activate(); } };
+                open = d; d.Show();
+                if (stays && spot.HasValue && MonitorFromWindow(new WindowInteropHelper(d).Handle, 0) == IntPtr.Zero) // that screen is gone
+                { spot = null; d.Left = w.Left + (w.ActualWidth - d.ActualWidth) / 2; d.Top = w.Top + (w.ActualHeight - d.ActualHeight) / 2; }
+                if (stays) d.LocationChanged += (s, e) => spot = new Point(d.Left, d.Top);
+                return d.Close;
+            };
+            // A name still being typed is saved too.
+            w.Closing += (s, e) => { open = null; Keyboard.ClearFocus(); main.Save(); };
+
+            var watch = new ChargeWatch(); bool busy = false;
+            Action round = async () =>
+            {
+                if (busy || !found) return;
+                busy = true;
+                try
+                {
+                    await Task.Run(() => reader.Round(() => w.Dispatcher.Invoke(main.Refresh)));
+                    main.Save(); // what it measured survives switching the PC off
+                    if (watch.Update(reader.OnUsb) && reader.Store.Notify) Toast("Your trackers are charged", reader.OnUsb.Count == 1 ? "It is at 98% or more." : "All " + reader.OnUsb.Count + " are at 98% or more.");
+                }
+                catch (Exception e) { string was = main.Problem; main.Problem = "Reading failed, trying again: " + e.Message; main.Refresh(); main.Problem = was; }
+                finally { busy = false; }
+            };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) }; timer.Tick += (s, e) => round(); timer.Start();
+            w.Loaded += (s, e) => round();
+            if (found && file != null && !reader.Store.Asked) w.ContentRendered += (s, e) => main.Welcome();
+            // The list may have grown or shrunk while minimised, and only then the window doesn't follow.
+            w.StateChanged += (s, e) => { if (w.WindowState == WindowState.Normal) { w.SizeToContent = SizeToContent.Manual; w.SizeToContent = SizeToContent.WidthAndHeight; } };
+            app.Run(w); Source.Stop(); GC.KeepAlive(only);
+        }
+
+        [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h, int how);
+        [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int how);
+        [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+        static void ShowOther()
+        {
+            var me = System.Diagnostics.Process.GetCurrentProcess();
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(me.ProcessName))
+                try { if (p.Id != me.Id && p.MainModule.FileName == me.MainModule.FileName) { ShowWindow(p.MainWindowHandle, 9); SetForegroundWindow(p.MainWindowHandle); } }
+                catch (System.ComponentModel.Win32Exception) { } // started as administrator
+                catch (InvalidOperationException) { } // just closed
+        }
+
+        static void Toast(string title, string text)
+        {
+            var n = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location), Text = "Tracker Battery Monitor", Visible = true };
+            n.ShowBalloonTip(10000, title, text, System.Windows.Forms.ToolTipIcon.None);
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            t.Tick += (s, e) => { t.Stop(); n.Dispose(); }; t.Start(); Application.Current.Exit += (s, e) => n.Dispose();
+        }
+    }
+}
