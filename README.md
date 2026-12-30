@@ -8,11 +8,14 @@
 ## Features
 
 - Battery level, remaining playtime and time to full for every device
+- Shows until what time each device lasts, or when it will be full
 - Works with SteamVR closed: reads trackers directly over USB while they charge
-- Measures real playtime and charging time per device
-- Battery condition, type and capacity, manufacturer date, firmware and charging limits
+- Measures the real playtime and charging time of each device
+- Details for each device: battery condition, type and capacity, manufacturer date, firmware and charging limits
 - Optional notification when all trackers are charged
 - Portable: a single `.exe`, no installer, no network access
+
+<img src="docs/details.png" width="480" alt="Details of a tracker with the advanced part unfolded, measured times in blue">
 
 ## Requirements
 
@@ -32,9 +35,12 @@ Settings are stored in `TrackerBatteryMonitor.json` next to the executable. To u
 ## Usage
 
 - Plug your trackers into the PC or start SteamVR. Devices are added to the list once they've been detected.
+- The list updates every 30 seconds. The refresh button reads right away.
 - Click a device for its details, its name to rename it, or its icon to change it. For unrecognised devices, the icon also sets the expected battery life.
-- Keep the app open before and after playing, and while charging, to let it measure real times.
-- Values marked with `~` are estimates.
+- Click the name of the last column to switch it: **Lasts until** and **To full** while playing, **To full** and **Full at** while charging.
+- In the details, the sliders icon shows the advanced part. If your device turns off earlier or later than the app expects, change **Shuts off at** there.
+- Keep the app open before and after playing, and for at least 20 minutes while charging, to let it measure real times.
+- Measured times are shown in blue. Values marked with `~` are estimates.
 
 ## Supported devices
 
