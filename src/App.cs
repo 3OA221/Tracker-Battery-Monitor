@@ -103,6 +103,7 @@ namespace TBM
         }
 
         public const string Cross = "M4 4 14 14M14 4 4 14", Dash = "M4 9H14", Info = "M9 1.5A7.5 7.5 0 1 1 9 16.5A7.5 7.5 0 1 1 9 1.5M9 8.3V12.6M9 5.4V5.5", More = "M7 4.5 11.5 9 7 13.5", Back = "M4 3.8V7.3H7.5M4.3 7.1A5.6 5.6 0 1 1 3.7 10.6",
+            Again = "M15.3 3V7H11.3M15.29 7A6.6 6.6 0 0 0 3.59 5.21M2.7 15V11H6.7M2.71 11A6.6 6.6 0 0 0 14.41 12.79", Swap = "M1.5 4H10.5M7.8 1.3 10.5 4M10.5 8H1.5M4.2 10.7 1.5 8", // Swap is 12 wide
             Before = "M11 4.5 6.5 9 11 13.5", YearBefore = "M8.5 4.5 4 9 8.500 13.5M13.5 4.5 9 9 13.5 13.5", YearAfter = "M4.5 4.5 9 9 4.5 13.5M9.5 4.5 14 9 9.5 13.5", Month = "M3 4.5H15V15H3ZM3 8H15M6 2.5V5.5M12 2.5V5.5", Tune = "M2.5 5.5H9.5M13.5 5.5H15.5M11.5 3.5A2 2 0 1 1 11.5 7.5A2 2 0 1 1 11.5 3.5M2.5 12.5H4.5M8.5 12.5H15.5M6.5 10.5A2 2 0 1 1 6.5 14.5A2 2 0 1 1 6.5 10.5";
 
         // Clicking into a field, or tabbing to it, selects all of it, so typing replaces it. A second click in a name puts the cursor there.
@@ -185,12 +186,23 @@ namespace TBM
         public readonly Reader Reader;
         public string Problem;
         public Func<Border, string, bool, Action> Show; // opens a dialog, in the middle or where the last one that stays was put, and returns how to close it
+        public Action Reload; public readonly Button Again; bool spinning;
+        // The refresh icon turns while the app reads, and finishes its half turn, after which it looks the same.
+        public void Spin(bool on)
+        {
+            if (on == spinning) return;
+            spinning = on; bool moves = SystemParameters.ClientAreaAnimation; Again.Opacity = on && !moves ? 0.5 : 1; if (!moves) return;
+            var turn = (RotateTransform)((Path)Again.Content).RenderTransform; DependencyProperty angle = RotateTransform.AngleProperty;
+            if (on) { turn.BeginAnimation(angle, new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever }); return; }
+            double to = Math.Ceiling(turn.Angle / 180) * 180; var end = new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromSeconds((to - turn.Angle) / 400));
+            end.Completed += (s, e) => { if (!spinning) turn.BeginAnimation(angle, null); }; turn.BeginAnimation(angle, end);
+        }
         public Action Close = () => { }, Minimize = () => { }, Drag = () => { };
         readonly string file;
         readonly StackPanel list = new StackPanel();
         readonly TextBlock note = Look.T("", Look.Soft, 13), doing = Look.T("", Look.Soft, 13), session = Look.T("", Look.Soft, 13);
         readonly Dictionary<string, Row> rows = new Dictionary<string, Row>();
-        TextBlock last; Button swap; bool playing; // the last column's name, to click on, or plain while no device is seen
+        TextBlock last; readonly TextBlock swapName = Look.T("", Look.Soft, 13); Button swap; bool playing; // the last column's name, to click on, or plain while no device is seen
         string down; // the row the mouse button went down on
 
         public Main(Reader reader, string file)
@@ -198,14 +210,16 @@ namespace TBM
             Reader = reader; this.file = file;
             var all = new StackPanel();
             var top = new DockPanel { Margin = new Thickness(23, 16, 14, 0), Background = Brushes.Transparent };
-            foreach (var b in new[] { Look.Glyph(Look.Cross, "Close", () => Close()), Look.Glyph(Look.Dash, "Minimise", () => Minimize()), Look.Glyph(Look.Info, "Battery care and information", () => Open(InfoSheet, "Information")) }) { DockPanel.SetDock(b, Dock.Right); top.Children.Add(b); }
+            Again = Look.Glyph(Look.Again, "Refresh", () => { if (Reload != null) Reload(); }); var arrows = (Path)Again.Content; arrows.RenderTransform = new RotateTransform(); arrows.RenderTransformOrigin = new Point(0.5, 0.5);
+            foreach (var b in new[] { Look.Glyph(Look.Cross, "Close", () => Close()), Look.Glyph(Look.Dash, "Minimise", () => Minimize()), Look.Glyph(Look.Info, "Battery care and information", () => Open(InfoSheet, "Information")), Again }) { DockPanel.SetDock(b, Dock.Right); top.Children.Add(b); }
             top.Children.Add(Look.T("Tracker Battery Monitor", Look.Ink, 18, true));
             top.MouseLeftButtonDown += (s, e) => Drag();
             all.Children.Add(top);
             var head = Cells(); string[] names = { "", "Device", "State", "Battery", "Time left", "To full" };
             for (int i = 1; i < names.Length; i++) { var t = Look.T(names[i], Look.Soft, 13); string tip; if (Tips.TryGetValue(names[i], out tip)) t.ToolTip = tip; t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new Thickness(i == 1 ? 11 : 14, 0, 0, 0); Put(head, t, i); last = t; }
-            swap = Look.Button(Look.T("", Look.Soft, 13), Look.Soft, new Thickness(5, 2, 5, 2), () => { if (playing) Reader.Store.ToFull = !Reader.Store.ToFull; else Reader.Store.FullAt = !Reader.Store.FullAt; Save(); Refresh(); });
-            swap.HorizontalAlignment = HorizontalAlignment.Left; swap.Margin = new Thickness(9, -2, 0, -2); Put(head, swap, 5);
+            var both = new StackPanel { Orientation = Orientation.Horizontal }; both.Children.Add(swapName); Path two = Look.Lines(Look.Swap, 12, 1.3, Look.Text); two.Margin = new Thickness(6, 1, 0, 0); both.Children.Add(two);
+            swap = Look.Button(both, Look.Soft, new Thickness(2), () => { if (playing) Reader.Store.ToFull = !Reader.Store.ToFull; else Reader.Store.FullAt = !Reader.Store.FullAt; Save(); Refresh(); });
+            swap.HorizontalAlignment = HorizontalAlignment.Left; swap.Margin = new Thickness(12, -2, -24, -2); swap.Style = Look.Style("Plain"); Put(head, swap, 5);
             head.Margin = new Thickness(14, 18, 14, 0);
             all.Children.Add(head); all.Children.Add(new Border { Height = 1, Background = Look.Line, Margin = new Thickness(0, 11, 0, 8) }); list.Margin = new Thickness(14, 0, 14, 0); all.Children.Add(list); Ghosts.Margin = list.Margin; all.Children.Add(Ghosts);
             note.Margin = new Thickness(23, 10, 23, 0); note.TextWrapping = TextWrapping.Wrap; all.Children.Add(note);
@@ -333,7 +347,7 @@ namespace TBM
             var order = rows.Values.OrderBy(r => Reader.IsTracker(Dev(r.Id)) ? 0 : 1).ThenBy(r => Dev(r.Id).Model).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
             if (!order.Select(r => (UIElement)r.Root).SequenceEqual(list.Children.Cast<UIElement>())) { list.Children.Clear(); foreach (Row r in order) list.Children.Add(r.Root); }
             playing = Reader.Status.Values.Any(s => s.Level.HasValue && !s.Charging);
-            string name = playing ? (Reader.Store.ToFull ? "To full" : "Lasts until") : Reader.Store.FullAt ? "Full at" : "To full"; ((TextBlock)swap.Content).Text = name; AutomationProperties.SetName(swap, name); swap.ToolTip = Tips[name] + (name != "To full" ? " Click to see the time to full instead." : playing ? " Click to see until when it lasts instead." : " Click to see when it's full instead.");
+            string name = playing ? (Reader.Store.ToFull ? "To full" : "Lasts until") : Reader.Store.FullAt ? "Full at" : "To full"; swapName.Text = name; AutomationProperties.SetName(swap, name); swap.ToolTip = Tips[name] + (name != "To full" ? " Click to see the time to full instead." : playing ? " Click to see until when it lasts instead." : " Click to see when it's full instead.");
             bool seen = Reader.Status.Values.Any(s => s.Level.HasValue); swap.Visibility = seen ? Visibility.Visible : Visibility.Collapsed; last.Visibility = seen ? Visibility.Collapsed : Visibility.Visible;
             foreach (Row r in order) Fill(r);
             Session vr = Reader.Last(); doing.Text = Reader.Doing; session.Text = vr == null ? "" : vr.Open ? "In VR for " + Calc.Time((int)(vr.End - vr.Start).TotalMinutes) : "Last VR session " + When(vr);
@@ -455,7 +469,6 @@ namespace TBM
             int n = g.Children.Count; if (n % 2 == 0) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             string tip = Tips[label == "Manufacturer Date" && value is Panel ? "Pick a date" : label]; TextBlock t = Look.T(label, Look.Soft, 13); value.HorizontalAlignment = HorizontalAlignment.Left;
             var line = new Border { Background = Brushes.Transparent, ToolTip = tip, HorizontalAlignment = HorizontalAlignment.Left, Child = t }; AutomationProperties.SetHelpText(value, tip); ToolTipService.SetPlacementTarget(line, value);
-            line.MouseEnter += (s, e) => t.Foreground = Look.Ink; line.MouseLeave += (s, e) => t.Foreground = Look.Soft;
             var cell = new StackPanel { Margin = new Thickness(0, 0, 0, 16) }; cell.Children.Add(line); cell.Children.Add(new Border { Height = tall ? 32 : 22, Margin = new Thickness(0, 4, 0, 0), Child = value });
             Put(g, cell, n % 2 * 2, n / 2);
         }
@@ -466,11 +479,11 @@ namespace TBM
             Saved d = Dev(id); Grid g = Pairs(), battery = Pairs(), device = Pairs(); Action fill = null;
             TextBox shut = Look.Field("Shuts off at, percent", true); shut.MaxLength = 2;
             var values = new Dictionary<string, TextBlock>(); var read = Look.T("", Look.Ink);
-            // Same box as a field. The arrow is grey while there is nothing to bring back.
+            // White when there is something to bring back, otherwise grey.
             Func<Panel, string, string, Action, Path> reset = (p, label, note, clear) =>
             {
                 Button b = Look.Glyph(Look.Back, note, () => { clear(); Save(); Refresh(); fill(); }); AutomationProperties.SetName(b, "Reset " + label);
-                b.Width = b.Height = 32; b.BorderBrush = Look.Box; b.BorderThickness = new Thickness(1); b.Margin = new Thickness(p.Children[p.Children.Count - 1] is Button ? 8 : 2, 0, 0, 0); p.Children.Add(b); return (Path)b.Content;
+                b.Width = b.Height = 32; b.Margin = new Thickness(p.Children[p.Children.Count - 1] is Button ? 2 : -4, 0, 0, 0); p.Children.Add(b); return (Path)b.Content;
             };
             const string own = "Back to the app's own"; Path resetMade = null; TextBlock made = Look.T("", Look.Ink);
             FrameworkElement day = read;
@@ -605,11 +618,14 @@ namespace TBM
                 kept.DetailsLeft = spot.HasValue ? Math.Round(spot.Value.X) : (double?)null; kept.DetailsTop = spot.HasValue ? Math.Round(spot.Value.Y) : (double?)null; main.Save();
             };
 
-            var watch = new ChargeWatch(); bool busy = false;
-            Action round = async () =>
+            var watch = new ChargeWatch(); bool busy = false, more = false; Action<bool> round = null; var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            // A click while it reads is kept, so it reads once more: a device may have been unplugged just after it looked. Any number of clicks count as one, and a round by hand takes at least a second.
+            round = async click =>
             {
-                if (busy || !found) return;
-                busy = true;
+                if (!found) return;
+                if (click) main.Spin(true);
+                if (busy) { more |= click; return; }
+                busy = true; timer.Stop(); timer.Start(); Task pause = Task.Delay(click ? 1000 : 0);
                 try
                 {
                     await Task.Run(() => reader.Round(() => w.Dispatcher.Invoke(main.Refresh)));
@@ -617,10 +633,11 @@ namespace TBM
                     if (watch.Update(reader.OnUsb) && reader.Store.Notify) Toast("Your trackers are charged", reader.OnUsb.Count == 1 ? "It is at " + Calc.FullAt + "% or more." : "All " + reader.OnUsb.Count + " are at " + Calc.FullAt + "% or more.");
                 }
                 catch (Exception e) { string was = main.Problem; main.Problem = "Reading failed, trying again: " + e.Message; main.Refresh(); main.Problem = was; }
-                finally { busy = false; }
+                await pause; busy = false;
+                if (more) { more = false; round(true); } else main.Spin(false);
             };
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) }; timer.Tick += (s, e) => round(); timer.Start();
-            w.Loaded += (s, e) => round();
+            timer.Tick += (s, e) => round(false); w.Loaded += (s, e) => round(false);
+            main.Reload = () => round(true); if (!found) main.Again.Visibility = Visibility.Collapsed;
             if (found && file != null && !reader.Store.Asked) w.ContentRendered += (s, e) => main.Welcome();
             // The list may have grown or shrunk while minimised, and only then the window doesn't follow.
             w.StateChanged += (s, e) => { if (w.WindowState == WindowState.Normal) { w.SizeToContent = SizeToContent.Manual; w.SizeToContent = SizeToContent.WidthAndHeight; } };

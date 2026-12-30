@@ -20,6 +20,9 @@
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2B2E33"/></Trigger>
       </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="Plain" TargetType="Button" BasedOn="{StaticResource Flat}">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="Tick" TargetType="CheckBox">
     <Setter Property="Foreground" Value="#F6F7F8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">

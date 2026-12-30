@@ -156,12 +156,12 @@ namespace TBM
 
         public static int Left(int level, int life, int shut) { return (int)Math.Round(Math.Max(0, level - shut) * life / (100.0 - shut)); }
         public static int ToFull(int level, int take, int shut) { return (int)Math.Round((100 - level) * take / (100.0 - shut)); }
-        // The time of day it runs out or is full, to 5 minutes, the way Windows shows its clock. Only the weekday if that is a day or more away.
+        // The time of day it runs out or is full, to 5 minutes, the way Windows shows its clock, with a small am and pm. Only the weekday if that is a day or more away.
         public static string Until(DateTime now, int minutes)
         {
             if (minutes == 0) return "Now";
             DateTime t = now.AddMinutes(minutes + 2.5); t = t.AddTicks(-(t.Ticks % TimeSpan.FromMinutes(5).Ticks));
-            return minutes >= 1440 ? t.ToString("ddd", CultureInfo.InvariantCulture) : t.ToString("t", CultureInfo.CurrentCulture);
+            return minutes >= 1440 ? t.ToString("ddd", CultureInfo.InvariantCulture) : t.ToString("t", CultureInfo.CurrentCulture).ToLower();
         }
         public static string Time(int minutes) { return minutes / 60 + "h " + (minutes % 60).ToString("00") + "m"; }
 
