@@ -190,6 +190,7 @@ namespace TBM
         readonly StackPanel list = new StackPanel();
         readonly TextBlock note = Look.T("", Look.Soft, 13), doing = Look.T("", Look.Soft, 13), session = Look.T("", Look.Soft, 13);
         readonly Dictionary<string, Row> rows = new Dictionary<string, Row>();
+        TextBlock last; Button swap; bool playing; // the last column's name, plain, or to click on while a device is in use
         string down; // the row the mouse button went down on
 
         public Main(Reader reader, string file)
@@ -202,7 +203,9 @@ namespace TBM
             top.MouseLeftButtonDown += (s, e) => Drag();
             all.Children.Add(top);
             var head = Cells(); string[] names = { "", "Device", "State", "Battery", "Time left", "To full" };
-            for (int i = 1; i < names.Length; i++) { var t = Look.T(names[i], Look.Soft, 13); string tip; if (Tips.TryGetValue(names[i], out tip)) t.ToolTip = tip; t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new Thickness(i == 1 ? 11 : 14, 0, 0, 0); Put(head, t, i); }
+            for (int i = 1; i < names.Length; i++) { var t = Look.T(names[i], Look.Soft, 13); string tip; if (Tips.TryGetValue(names[i], out tip)) t.ToolTip = tip; t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new Thickness(i == 1 ? 11 : 14, 0, 0, 0); Put(head, t, i); last = t; }
+            swap = Look.Button(Look.T("", Look.Soft, 13), Look.Soft, new Thickness(5, 2, 5, 2), () => { Reader.Store.ToFull = !Reader.Store.ToFull; Save(); Refresh(); });
+            swap.HorizontalAlignment = HorizontalAlignment.Left; swap.Margin = new Thickness(9, -2, 0, -2); Put(head, swap, 5);
             head.Margin = new Thickness(14, 18, 14, 0);
             all.Children.Add(head); all.Children.Add(new Border { Height = 1, Background = Look.Line, Margin = new Thickness(0, 11, 0, 8) }); list.Margin = new Thickness(14, 0, 14, 0); all.Children.Add(list); Ghosts.Margin = list.Margin; all.Children.Add(Ghosts);
             note.Margin = new Thickness(23, 10, 23, 0); note.TextWrapping = TextWrapping.Wrap; all.Children.Add(note);
@@ -249,6 +252,7 @@ namespace TBM
             { "Battery", "Read from the device itself. With a ~ it's an estimate." },
             { "Time left", "Playtime until it shuts off, based on how long its full charge lasts." },
             { "To full", "Charging time until 100%, based on how long its full charge takes." },
+            { "Lasts until", "The time of day it shuts off if you keep playing." },
             { "Full charge lasts", "Playtime from 100% until it shuts off. Blue means the app measured it in VR. You can type your own time, and the next measurement replaces it. The reset button brings back the app's." },
             { "Full charge takes", "Charging time from where it shuts off up to 100%. Blue means the app measured it. Until then it's what the maker says, or the speed of a VIVE Tracker 3.0 on a PC." },
             { "Shuts off at", "The charge at which the device turns itself off. Usually 5 to 7% when it's new, and 13 to 15% after a few years. Set it to what you see yourself, and the reset button brings back the app's guess." },
@@ -327,8 +331,11 @@ namespace TBM
             foreach (string id in Reader.Store.Devices.Keys.ToList()) if (!rows.ContainsKey(id)) rows[id] = NewRow(id);
             var order = rows.Values.OrderBy(r => Reader.IsTracker(Dev(r.Id)) ? 0 : 1).ThenBy(r => Dev(r.Id).Model).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
             if (!order.Select(r => (UIElement)r.Root).SequenceEqual(list.Children.Cast<UIElement>())) { list.Children.Clear(); foreach (Row r in order) list.Children.Add(r.Root); }
+            playing = Reader.Status.Values.Any(s => s.Level.HasValue && !s.Charging);
+            string name = Reader.Store.ToFull ? "To full" : "Lasts until"; ((TextBlock)swap.Content).Text = name; AutomationProperties.SetName(swap, name); swap.ToolTip = Tips[name] + (Reader.Store.ToFull ? " Click to see until when it lasts instead." : " Click to see the time to full instead.");
+            swap.Visibility = playing ? Visibility.Visible : Visibility.Collapsed; last.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
             foreach (Row r in order) Fill(r);
-            Session last = Reader.Last(); doing.Text = Reader.Doing; session.Text = last == null ? "" : last.Open ? "In VR for " + Calc.Time((int)(last.End - last.Start).TotalMinutes) : "Last VR session " + When(last);
+            Session vr = Reader.Last(); doing.Text = Reader.Doing; session.Text = vr == null ? "" : vr.Open ? "In VR for " + Calc.Time((int)(vr.End - vr.Start).TotalMinutes) : "Last VR session " + When(vr);
             note.Text = Problem ?? (rows.Count == 0 ? "Waiting for your first device. Plug in a tracker or start SteamVR." : ""); Ghosts.Visibility = rows.Count == 0 && Problem == null ? Visibility.Visible : Visibility.Collapsed;
             note.Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -349,6 +356,9 @@ namespace TBM
             bool charging = s.Level.HasValue && s.Charging;
             r.Left.Foreground = !s.Level.HasValue || (charging && !s.Full) ? Look.Soft : Look.Text;
             r.Full.Foreground = charging && !s.Full ? Look.Text : Look.Soft;
+            if (!playing || Reader.Store.ToFull) return;
+            bool used = s.Level.HasValue && !s.Charging; r.Full.Foreground = used ? Look.Text : Look.Soft;
+            r.Full.Text = used ? Calc.Until(now, Calc.Left(s.Level.Value, Calc.Life(d, now), Calc.Shut(d, now))) : "–";
         }
 
         Row NewRow(string id)
