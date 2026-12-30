@@ -197,9 +197,18 @@ namespace TBM
         public static void Learn(Saved s, Reading r, DateTime now, DateTime? plugged, Session log)
         {
             Follow(s, now);
-            Playtime(s, r, now, plugged, log);
-            if (r.Charging || !s.DrainLevel.HasValue || s.DrainOnCable || r.Level > s.DrainLevel || (log != null && Time(s.DrainAt) < log.Start)) { s.DrainLevel = r.Level; s.DrainAt = Text(now); s.DrainOnCable = r.Charging; }
+            bool missed = Missed(s, r, now, plugged, log); if (!missed) Playtime(s, r, now, plugged, log);
+            if (missed || r.Charging || !s.DrainLevel.HasValue || s.DrainOnCable || r.Level > s.DrainLevel || (log != null && Time(s.DrainAt) < log.Start)) { s.DrainLevel = r.Level; s.DrainAt = Text(now); s.DrainOnCable = r.Charging; }
             Charge(s, r, now, plugged);
+        }
+
+        // Whether this session had a break in which it may have been charged unseen: the app wasn't there right before and after it, or the level went up.
+        static bool Missed(Saved s, Reading r, DateTime now, DateTime? plugged, Session log)
+        {
+            DateTime? seen = Time(s.LevelAt) ?? Time(s.DrainAt); if (log == null || !seen.HasValue) return false;
+            DateTime end = r.Charging && plugged.HasValue ? plugged.Value : now;
+            return log.On.Zip(log.On.Skip(1), (a, b) => a[0] >= log.Start && b[0] > seen && b[0] <= end && (b[0] - a[1]).TotalMinutes > 10
+                && (r.Level > s.Level + 2 || (a[1] - seen.Value).TotalMinutes > 5 || (now - b[0]).TotalMinutes > 5)).Any(x => x);
         }
 
         static void Playtime(Saved s, Reading r, DateTime now, DateTime? plugged, Session log)

@@ -409,7 +409,7 @@ namespace TBM
             {
                 t.Margin = new Thickness(14, 0, 0, 0); Put(g, t, col++);
             }
-            r.Full.Margin = new Thickness(14, 0, -8, 0); // room for a time like ~12:40 PM
+            r.Full.Margin = new Thickness(14, 0, -12, 0); // room for a time like ~12:40 p. m.
             r.More = Look.Glyph(Look.More, "Details of " + id, () => Details(id)); r.More.Width = r.More.Height = 28; r.More.Opacity = 0.45; r.More.ToolTip = null; Put(g, r.More, 6);
             r.Root = new Border { Child = g, CornerRadius = new CornerRadius(7), Padding = new Thickness(4, 5, 0, 5), Margin = new Thickness(0, 0, 0, 2), Background = Brushes.Transparent, Cursor = Cursors.Hand };
             r.Root.MouseEnter += (s, e) => { r.Root.Background = Look.Hover; r.More.Opacity = 1; };
@@ -427,7 +427,8 @@ namespace TBM
 
         void Rename(Row r)
         {
-            string name = r.Name.Text.Trim();
+            if (!Reader.Store.Devices.ContainsKey(r.Id)) return; // it just left the list
+            string name = r.Name.Text.Trim(); if (r.Name.Text != name) r.Name.Text = name;
             if (name == (Dev(r.Id).Name ?? "")) return;
             Dev(r.Id).Name = name == "" ? null : name; Save(); Refresh();
         }
@@ -634,7 +635,7 @@ namespace TBM
                 try
                 {
                     await Task.Run(() => reader.Round(() => w.Dispatcher.Invoke(main.Refresh)));
-                    main.Save(); // what it measured survives switching the PC off
+                    main.Save(); main.Refresh(); // what it measured survives switching the PC off, and a failed save shows at once
                     if (watch.Update(reader.OnUsb) && reader.Store.Notify) Toast("Your trackers are charged", reader.OnUsb.Count == 1 ? "It is at " + Calc.FullAt + "% or more." : "All " + reader.OnUsb.Count + " are at " + Calc.FullAt + "% or more.");
                 }
                 catch (Exception e) { string was = main.Problem; main.Problem = "Reading failed, trying again: " + e.Message; main.Refresh(); main.Problem = was; }
