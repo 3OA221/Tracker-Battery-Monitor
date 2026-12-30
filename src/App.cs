@@ -64,7 +64,12 @@ namespace TBM
         // Snug to the right of the text or field. A row's icon has its note on the left, or it would cover the name.
         public static void Beside(FrameworkElement e)
         {
-            bool left = (ToolTipService.GetPlacementTarget(e) ?? e) is Border;
+            var about = (FrameworkElement)(ToolTipService.GetPlacementTarget(e) ?? e); bool left = about is Border; var src = PresentationSource.FromVisual(about);
+            if (!left && src != null) // no room on the right of the screen. Windows would flip it too, but over the field
+            {
+                Point end = about.PointToScreen(new Point(about.ActualWidth, 0)); var area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)end.X - 1, (int)end.Y)).WorkingArea;
+                left = end.X + 312 * src.CompositionTarget.TransformToDevice.M11 > area.Right;
+            }
             ToolTipService.SetPlacement(e, left ? PlacementMode.Left : PlacementMode.Right); ToolTipService.SetHorizontalOffset(e, left ? -6 : 6);
         }
 
@@ -217,7 +222,7 @@ namespace TBM
             all.Children.Add(top);
             var head = Cells(); string[] names = { "", "Device", "State", "Battery", "Time left", "To full" };
             for (int i = 1; i < names.Length; i++) { var t = Look.T(names[i], Look.Soft, 13); string tip; if (Tips.TryGetValue(names[i], out tip)) t.ToolTip = tip; t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new Thickness(i == 1 ? 11 : 14, 0, 0, 0); Put(head, t, i); last = t; }
-            var both = new StackPanel { Orientation = Orientation.Horizontal }; both.Children.Add(swapName); Path two = Look.Lines(Look.Swap, 12, 1.3, Look.Text); two.Margin = new Thickness(6, 1, 0, 0); both.Children.Add(two);
+            var both = new StackPanel { Orientation = Orientation.Horizontal }; both.Children.Add(swapName); Path two = Look.Lines(Look.Swap, 12, 1, Look.Text); two.Margin = new Thickness(6, 1, 0, 0); both.Children.Add(two);
             swap = Look.Button(both, Look.Soft, new Thickness(2), () => { if (playing) Reader.Store.ToFull = !Reader.Store.ToFull; else Reader.Store.FullAt = !Reader.Store.FullAt; Save(); Refresh(); });
             swap.HorizontalAlignment = HorizontalAlignment.Left; swap.Margin = new Thickness(12, -2, -24, -2); swap.Style = Look.Style("Plain"); Put(head, swap, 5);
             head.Margin = new Thickness(14, 18, 14, 0);
