@@ -28,6 +28,7 @@ namespace TBM
     public class Store
     {
         public bool Notify = true, Asked; // Asked: the pop-up about the notification has been shown
+        public double? Left, Top, DetailsLeft, DetailsTop; // where the windows were
         public Dictionary<string, Saved> Devices = new Dictionary<string, Saved>();
 
         public static Store Load(string path)
@@ -75,7 +76,7 @@ namespace TBM
 
     public static class Calc
     {
-        public const int FullAt = 98;
+        public const int FullAt = 97;
 
         // Where it shuts off. New devices hold out until 5 to 7%. After a few years trackers give up around 15% and controllers around 13%.
         public static int Shut(Saved d, DateTime now)
@@ -226,7 +227,7 @@ namespace TBM
         }
     }
 
-    // True once, when every tracker on USB has reached 98% after at least one of them was seen below it.
+    // True once, when every tracker on USB has reached FullAt after at least one of them was seen below it.
     public class ChargeWatch
     {
         bool waiting, told; int count;
@@ -234,7 +235,7 @@ namespace TBM
         {
             bool fewer = levels.Count < count; count = levels.Count; // unplugging the last one that was charging doesn't make them all charged
             if (levels.Count == 0) { waiting = told = false; return false; }
-            if (levels.Any(l => l < (told ? 95 : Calc.FullAt))) { waiting = true; told = false; return false; } // a full one may drop a little on the cable
+            if (levels.Any(l => l < (told ? Calc.FullAt - 3 : Calc.FullAt))) { waiting = true; told = false; return false; } // a full one may drop a little on the cable
             bool fire = waiting && !fewer; waiting = false; told |= fire; return fire;
         }
     }

@@ -37,14 +37,28 @@ namespace TBM
         public static Style Style(string key) { if (styles == null) using (Stream s = Res("styles.xaml")) styles = (ResourceDictionary)XamlReader.Load(s); return (Style)styles[key]; }
         public static Stream Res(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceStream(name); }
 
-        // Every hover note in the app's own look, quick, long enough on screen to read, and beside what it is about.
+        // Every hover note in the app's own look, quick, and beside what it is about. Windows would keep it open all the way from the text to the note, so also over the value between them.
+        // So the app opens and closes its notes itself.
         public static void Tips(Application app)
         {
             var s = new Style(typeof(ToolTip), Style("Tip")); s.Setters.Add(new Setter(Control.FontFamilyProperty, Geist)); app.Resources[typeof(ToolTip)] = s;
-            ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(30000));
             ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(150));
-            ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(400)); // going from one to the next has no wait at all
-            EventManager.RegisterClassHandler(typeof(FrameworkElement), ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((o, e) => { if (o == e.Source) Beside((FrameworkElement)o); }));
+            EventManager.RegisterClassHandler(typeof(FrameworkElement), ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((o, e) => { if (o == e.Source) { e.Handled = true; Note((FrameworkElement)o); } }));
+            app.Deactivated += (o, e) => Hide();
+        }
+
+        public static ToolTip Shown; static FrameworkElement about;
+        public static void Note(FrameworkElement e)
+        {
+            Hide(); Beside(e); about = e;
+            Shown = new ToolTip { Content = e.ToolTip, PlacementTarget = ToolTipService.GetPlacementTarget(e) ?? e, Placement = ToolTipService.GetPlacement(e), HorizontalOffset = ToolTipService.GetHorizontalOffset(e), IsOpen = true };
+            e.MouseLeave += Left; e.PreviewMouseDown += Left; e.LostKeyboardFocus += Left; e.Unloaded += Left;
+        }
+        static void Left(object o, RoutedEventArgs e) { Hide(); }
+        static void Hide()
+        {
+            if (Shown == null) return;
+            Shown.IsOpen = false; Shown = null; about.MouseLeave -= Left; about.PreviewMouseDown -= Left; about.LostKeyboardFocus -= Left; about.Unloaded -= Left;
         }
 
         // Snug to the right of the text or field. A row's icon has its note on the left, or it would cover the name.
@@ -190,7 +204,7 @@ namespace TBM
             var head = Cells(); string[] names = { "", "Device", "State", "Battery", "Time left", "To full" };
             for (int i = 1; i < names.Length; i++) { var t = Look.T(names[i], Look.Soft, 13); string tip; if (Tips.TryGetValue(names[i], out tip)) t.ToolTip = tip; t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new Thickness(i == 1 ? 11 : 14, 0, 0, 0); Put(head, t, i); }
             head.Margin = new Thickness(14, 18, 14, 0);
-            all.Children.Add(head); all.Children.Add(new Border { Height = 1, Background = Look.Line, Margin = new Thickness(0, 11, 0, 8) }); list.Margin = new Thickness(14, 0, 14, 0); all.Children.Add(list);
+            all.Children.Add(head); all.Children.Add(new Border { Height = 1, Background = Look.Line, Margin = new Thickness(0, 11, 0, 8) }); list.Margin = new Thickness(14, 0, 14, 0); all.Children.Add(list); Ghosts.Margin = list.Margin; all.Children.Add(Ghosts);
             note.Margin = new Thickness(23, 10, 23, 0); note.TextWrapping = TextWrapping.Wrap; all.Children.Add(note);
             var bar = new DockPanel { Margin = new Thickness(23, 11, 23, 12) }; DockPanel.SetDock(session, Dock.Right); bar.Children.Add(session); bar.Children.Add(doing);
             doing.HorizontalAlignment = HorizontalAlignment.Left; doing.ToolTip = "The app reads again every 30 seconds while it's open."; session.ToolTip = "When your devices were last connected in VR and for how long, from SteamVR's log.";
@@ -206,6 +220,28 @@ namespace TBM
             foreach (double w in new double[] { 50, 0, 100, 78, 90, 82, 34 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
             return g;
         }
+        // Placeholder rows while there is no device yet, laid out like the real ones, with a light gliding over them.
+        public readonly Canvas Ghosts = Waiting();
+        static Canvas Waiting()
+        {
+            var all = new Canvas { Width = 584, Height = 132, IsHitTestVisible = false }; var move = new TranslateTransform(); double[] fade = { 1, 0.6, 0.3 };
+            Color dim = (Color)ColorConverter.ConvertFromString("#222529"), lit = (Color)ColorConverter.ConvertFromString("#3F434B");
+            for (int i = 0; i < fade.Length; i++)
+            {
+                var row = new Canvas { Opacity = fade[i] }; Canvas.SetTop(row, i * 44); all.Children.Add(row);
+                Action<Rectangle, double, double> put = (r, x, y) => { Canvas.SetLeft(r, x); Canvas.SetTop(r, y); row.Children.Add(r); };
+                put(new Rectangle { Width = 146, Height = 32, RadiusX = 5, RadiusY = 5, Stroke = Look.Line }, 54, 5);
+                foreach (double[] at in new[] { new double[] { 9, 8, 26, 26, 8 }, new double[] { 65, 15, 92, 12, 4 }, new double[] { 214, 15, 64, 12, 4 }, new double[] { 314, 15, 34, 12, 4 }, new double[] { 392, 15, 52, 12, 4 }, new double[] { 482, 15, 52, 12, 4 } })
+                {
+                    var light = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, SpreadMethod = GradientSpreadMethod.Repeat, StartPoint = new Point(-at[0], 0), EndPoint = new Point(900 - at[0], 0), Transform = move };
+                    light.GradientStops.Add(new GradientStop(dim, 0.25)); light.GradientStops.Add(new GradientStop(lit, 0.5)); light.GradientStops.Add(new GradientStop(dim, 0.75));
+                    put(new Rectangle { Width = at[2], Height = at[3], RadiusX = at[4], RadiusY = at[4], Fill = light }, at[0], at[1]);
+                }
+            }
+            var glide = new System.Windows.Media.Animation.DoubleAnimation(-450, 450, TimeSpan.FromSeconds(1.8)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever }; System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(glide, 30);
+            all.IsVisibleChanged += (s, e) => move.BeginAnimation(TranslateTransform.XProperty, all.IsVisible && SystemParameters.ClientAreaAnimation ? glide : null); // still, if Windows has its animations off
+            return all;
+        }
         static void Put(Grid g, UIElement e, int col, int row = 0) { Grid.SetColumn(e, col); Grid.SetRow(e, row); g.Children.Add(e); }
 
         // Where each number comes from, shown when you hover over it.
@@ -213,9 +249,9 @@ namespace TBM
             { "Battery", "Read from the device itself. With a ~ it's an estimate." },
             { "Time left", "Playtime until it shuts off, based on how long its full charge lasts." },
             { "To full", "Charging time until 100%, based on how long its full charge takes." },
-            { "Full charge lasts", "Playtime from 100% until it shuts off. Blue means the app measured it in VR. You can type your own time, and the next measurement replaces it. The arrow brings back the app's." },
+            { "Full charge lasts", "Playtime from 100% until it shuts off. Blue means the app measured it in VR. You can type your own time, and the next measurement replaces it. The reset button brings back the app's." },
             { "Full charge takes", "Charging time from where it shuts off up to 100%. Blue means the app measured it. Until then it's what the maker says, or the speed of a VIVE Tracker 3.0 on a PC." },
-            { "Shuts off at", "The charge at which the device turns itself off. Usually 5 to 7% when it's new, and 13 to 15% after a few years. Set it to what you see yourself, and the arrow brings back the app's guess." },
+            { "Shuts off at", "The charge at which the device turns itself off. Usually 5 to 7% when it's new, and 13 to 15% after a few years. Set it to what you see yourself, and the reset button brings back the app's guess." },
             { "Measured playtime", "How long a full charge really lasts, measured by the app: the level before you play, the time you played from SteamVR's log, and the level when you plug it in again. Open the app before and after playing, and once while playing if you want it exact." },
             { "Measured charging", "How long a full charge really takes, measured by the app. Keep it open while charging, or open it twice with at least 15% in between." },
             { "Battery condition", "How long a full charge lasts now, compared to a new one." },
@@ -233,16 +269,14 @@ namespace TBM
         };
 
         static readonly string[] Care = {
-                "What wears a battery most is sitting full, especially somewhere warm. A year at 100% costs it about 20% of its playtime, a year at 40% only about 4%.",
-                "For a break of a few weeks, leave your devices at around 80%. For half a year or longer, around 50% is better. Switch them off, and top them up every six months or so.",
-                "Charging often does no harm. Topping up at 40% is easier on a battery than running it empty first." },
+                "What wears a battery most is sitting full, especially somewhere warm. A year at 100% costs it about 20% of its capacity, a year at 40% only about 4%.",
+                "If you're going away for a few weeks, leave your devices at around 80%. For half a year or longer, around 50% is better. Turn them off, and recharge them every six months or so.",
+                "Recharging your devices often does no harm. Charging them up from 40% is easier on the battery than draining it completely." },
             Know = {
-                "Devices switch off before they reach 0%: new ones at 5 to 7%, older ones at 13 to 15%. Time left already counts down to that point, and you can change it in the advanced details.",
-                "A tracker that dies above 20% has a worn battery and is due for a replacement.",
-                "A VIVE Tracker 3.0 loses about 20 minutes of playtime a year. New it lasts up to 7h 30m, after five years around 5h 50m.",
-                "The app learns your real times, shown in blue. Have it open before and after you play, and for at least 20 minutes while you charge.",
-                "A ~ marks an estimate. Controllers can only be read in SteamVR, so while it's closed the app works out their charge from your last session.",
-                "Not seen means a device is off or out of reach. Start SteamVR, or plug the tracker into your PC." };
+                "It's normal for devices to turn off before they reach 0%. New ones usually do at 5 to 7%, older ones at 13 to 15%. A device that turns off above 20% has a very worn battery, which is probably due for a replacement.",
+                "The app learns your real times, shown in blue. Have it open before and after you play, and for at least 20 minutes while you charge, so it can work out your playtime and charging time.",
+                "Some devices can only be read while SteamVR is running. Otherwise the app estimates their charge from your last session and marks it with a ~.",
+                "“Not seen” means a device is either off or out of reach. Start SteamVR, or plug the device into your PC. Most USB hubs work too, as long as the port and cable can transfer data." };
 
         public Border InfoSheet(Func<Action> close)
         {
@@ -295,7 +329,7 @@ namespace TBM
             if (!order.Select(r => (UIElement)r.Root).SequenceEqual(list.Children.Cast<UIElement>())) { list.Children.Clear(); foreach (Row r in order) list.Children.Add(r.Root); }
             foreach (Row r in order) Fill(r);
             Session last = Reader.Last(); doing.Text = Reader.Doing; session.Text = last == null ? "" : last.Open ? "In VR for " + Calc.Time((int)(last.End - last.Start).TotalMinutes) : "Last VR session " + When(last);
-            note.Text = Problem ?? (rows.Count == 0 && Reader.Doing != "Reading…" ? "No trackers or controllers found. Plug one in or open SteamVR." : "");
+            note.Text = Problem ?? (rows.Count == 0 ? "Waiting for your first device. Plug in a tracker or start SteamVR." : ""); Ghosts.Visibility = rows.Count == 0 && Problem == null ? Visibility.Visible : Visibility.Collapsed;
             note.Visibility = note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         }
 
@@ -331,6 +365,13 @@ namespace TBM
             r.Name.TextChanged += (s, e) => named();
             r.Name.LostKeyboardFocus += (s, e) => Rename(r);
             r.Name.KeyDown += (s, e) => { if (e.Key == Key.Enter) { Rename(r); Look.Leave(r.Name); } };
+            // Tab goes down to the next name, Shift+Tab up. At either end it moves on as usual.
+            r.Name.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.Tab) return;
+                int to = list.Children.IndexOf(r.Root) + (Keyboard.Modifiers == ModifierKeys.Shift ? -1 : 1); if (to < 0 || to >= list.Children.Count) return;
+                e.Handled = true; rows.Values.First(x => x.Root == list.Children[to]).Name.Focus();
+            };
             Put(g, r.Name, 1); Put(g, r.Hint, 1);
             int col = 2;
             foreach (TextBlock t in new[] { r.State, r.Level, r.Left, r.Full })
@@ -359,19 +400,21 @@ namespace TBM
             Dev(r.Id).Name = name == "" ? null : name; Save(); Refresh();
         }
 
-        Border Sheet(string title, FrameworkElement icon, UIElement body, double width, Func<Action> close, Button extra = null)
+        Border Sheet(string title, FrameworkElement icon, UIElement body, double width, Func<Action> close, Button extra = null, string id = null)
         {
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 18), Background = Brushes.Transparent };
             var x = Look.Glyph(Look.Cross, "Close", () => close()()); DockPanel.SetDock(x, Dock.Right); top.Children.Add(x); if (extra != null) { DockPanel.SetDock(extra, Dock.Right); top.Children.Add(extra); }
             if (icon != null) { icon.Margin = new Thickness(0, 0, 11, 0); top.Children.Add(icon); }
-            if (title != null) top.Children.Add(Look.T(title, Look.Ink, 17, true));
+            if (title != null)
+            {
+                TextBlock t = Look.T(title, Look.Ink, 17, true); t.TextTrimming = TextTrimming.CharacterEllipsis; top.Children.Add(t);
+                if (id != null) t.Inlines.Add(new System.Windows.Documents.Run("   " + id) { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Look.Soft });
+            }
             var p = new StackPanel { Margin = new Thickness(26, 20, 18, 26) }; p.Children.Add(top); p.Children.Add(body);
             var b = Look.Frame(p, Look.Box); b.Width = width; return b;
         }
 
         void Open(Func<Func<Action>, Border> build, string title, bool stays = false) { Action done = () => { }; Border b = build(() => done); done = Show(b, title, stays); }
-
-        string Title(string id) { return Dev(id).Name == null ? id : Dev(id).Name + "  " + id; }
 
         public void Details(string id) { Open(c => DetailsSheet(id, c), id, true); }
         public void ChooseIcon(string id) { Open(c => IconSheet(id, c), id); }
@@ -455,7 +498,7 @@ namespace TBM
             shut.LostKeyboardFocus += (s, e) => setShut(); shut.KeyDown += (s, e) => { if (e.Key == Key.Enter) { setShut(); Look.Leave(shut); } };
             var off = new StackPanel { Orientation = Orientation.Horizontal }; off.Children.Add(shut); off.Children.Add(Unit("%"));
             Path resetShut = reset(off, "Shuts off at", own, () => shutAt(null)); Add(battery, "Shuts off at", off, true); line(battery, "Battery capacity", true);
-            foreach (string label in new[] { "Measured playtime", "Measured charging", "Loses per year", "Full charge in a year" }) line(battery, label, false);
+            foreach (string label in new[] { "Loses per year", "Full charge in a year", "Measured playtime", "Measured charging" }) line(battery, label, false);
             foreach (string label in new[] { "Model", "Firmware", "Dongle ID", "Charging limits" }) line(device, label, false);
             // The rest unfolds below, and the top of the window stays where it is.
             var rest = new StackPanel(); Button more = null; Border one = Split(), two = Split(); one.Margin = two.Margin = new Thickness(0, 18, 6, 18); rest.Children.Add(one); rest.Children.Add(battery); rest.Children.Add(two); rest.Children.Add(device);
@@ -480,7 +523,7 @@ namespace TBM
             fill();
             // Not while a field is being typed in, and no longer once the pop-up is closed.
             shown = () => { if (PresentationSource.FromVisual(all) == null) shown = null; else if (!(all.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox)) fill(); };
-            return Sheet(Title(id), Look.Icon(Icons.For(d), 26), all, 480, close, more);
+            return Sheet(d.Name ?? id, Look.Icon(Icons.For(d), 26), all, 480, close, more, d.Name == null ? null : id);
         }
 
         static TextBlock Unit(string u) { var t = Look.T(u, Look.Text); t.Margin = new Thickness(6, 0, 7, 0); return t; }
@@ -509,19 +552,27 @@ namespace TBM
             Look.Window(w);
             main.Close = w.Close; main.Minimize = () => w.WindowState = WindowState.Minimized; main.Drag = () => { if (Mouse.LeftButton == MouseButtonState.Pressed) w.DragMove(); };
             // Never blocks the main window: it can be used, minimised and closed. Opening one pop-up closes the other.
-            Window open = null; Point? spot = null; // where the user last moved the details, so the next ones open there
+            Store kept = reader.Store; Window open = null; Point? spot = null; // where the user last moved the details, so the next ones open there
+            if (kept.DetailsLeft.HasValue && kept.DetailsTop.HasValue) spot = new Point(kept.DetailsLeft.Value, kept.DetailsTop.Value);
+            if (kept.Left.HasValue && kept.Top.HasValue)
+            {
+                w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = kept.Left.Value; w.Top = kept.Top.Value;
+                w.Loaded += (s, e) => { if (!OnScreen(w)) { Rect area = SystemParameters.WorkArea; w.Left = area.Left + (area.Width - w.ActualWidth) / 2; w.Top = area.Top + (area.Height - w.ActualHeight) / 2; } };
+            }
             main.Show = (content, title, stays) =>
             {
                 if (open != null) { Window old = open; open = null; old.Close(); }
                 var d = new Window { Title = title, Content = content, Owner = w, ShowInTaskbar = false, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                Look.Window(d); if (stays && spot.HasValue) { d.WindowStartupLocation = WindowStartupLocation.Manual; d.Left = spot.Value.X; d.Top = spot.Value.Y; }
+                Look.Window(d);
+                // The details start level with the top of the app, so there is room to unfold.
+                Func<Point> level = () => new Point(w.Left + (w.ActualWidth - content.Width) / 2, w.Top); Action<Point> put = p => { d.Left = p.X; d.Top = p.Y; };
+                if (stays) { d.WindowStartupLocation = WindowStartupLocation.Manual; put(spot ?? level()); }
                 d.KeyDown += (s, e) => { if (e.Key == Key.Escape) d.Close(); }; // an open calendar takes the first Esc
                 d.MouseLeftButtonDown += (s, e) => { if (Mouse.LeftButton == MouseButtonState.Pressed) d.DragMove(); };
                 d.Closing += (s, e) => { Keyboard.ClearFocus(); };
                 d.Closed += (s, e) => { if (open == d) { open = null; w.Activate(); } };
                 open = d; d.Show();
-                if (stays && spot.HasValue && MonitorFromWindow(new WindowInteropHelper(d).Handle, 0) == IntPtr.Zero) // that screen is gone
-                { spot = null; d.Left = w.Left + (w.ActualWidth - d.ActualWidth) / 2; d.Top = w.Top + (w.ActualHeight - d.ActualHeight) / 2; }
+                if (stays && spot.HasValue && !OnScreen(d)) { spot = null; put(level()); } // that screen is gone
                 bool fitting = false; if (stays) d.LocationChanged += (s, e) => { if (!fitting) spot = new Point(d.Left, d.Top); };
                 Action fit = () => // unfolded near the bottom of the screen, it moves up to stay on it
                 {
@@ -534,7 +585,12 @@ namespace TBM
                 return d.Close;
             };
             // A name still being typed is saved too.
-            w.Closing += (s, e) => { open = null; Keyboard.ClearFocus(); main.Save(); };
+            w.Closing += (s, e) =>
+            {
+                open = null; Keyboard.ClearFocus(); bool up = w.WindowState == WindowState.Normal; Rect at = up ? new Rect(w.Left, w.Top, 1, 1) : w.RestoreBounds;
+                if (!at.IsEmpty) { kept.Left = Math.Round(at.Left); kept.Top = Math.Round(at.Top); }
+                kept.DetailsLeft = spot.HasValue ? Math.Round(spot.Value.X) : (double?)null; kept.DetailsTop = spot.HasValue ? Math.Round(spot.Value.Y) : (double?)null; main.Save();
+            };
 
             var watch = new ChargeWatch(); bool busy = false;
             Action round = async () =>
@@ -545,7 +601,7 @@ namespace TBM
                 {
                     await Task.Run(() => reader.Round(() => w.Dispatcher.Invoke(main.Refresh)));
                     main.Save(); // what it measured survives switching the PC off
-                    if (watch.Update(reader.OnUsb) && reader.Store.Notify) Toast("Your trackers are charged", reader.OnUsb.Count == 1 ? "It is at 98% or more." : "All " + reader.OnUsb.Count + " are at 98% or more.");
+                    if (watch.Update(reader.OnUsb) && reader.Store.Notify) Toast("Your trackers are charged", reader.OnUsb.Count == 1 ? "It is at " + Calc.FullAt + "% or more." : "All " + reader.OnUsb.Count + " are at " + Calc.FullAt + "% or more.");
                 }
                 catch (Exception e) { string was = main.Problem; main.Problem = "Reading failed, trying again: " + e.Message; main.Refresh(); main.Problem = was; }
                 finally { busy = false; }
@@ -558,7 +614,12 @@ namespace TBM
             app.Run(w); Source.Stop(); GC.KeepAlive(only);
         }
 
-        [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h, int how);
+        // Whether the middle of its title can be seen and grabbed.
+        static bool OnScreen(Window w)
+        {
+            Point p = PresentationSource.FromVisual(w).CompositionTarget.TransformToDevice.Transform(new Point(w.Left + w.ActualWidth / 2, w.Top + 20));
+            return System.Windows.Forms.Screen.AllScreens.Any(s => s.Bounds.Contains((int)p.X, (int)p.Y));
+        }
         [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int how);
         [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
         static void ShowOther()
