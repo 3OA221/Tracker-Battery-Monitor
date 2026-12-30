@@ -22,7 +22,7 @@
 
 ## Installation
 
-1. Download `TrackerBatteryMonitor.exe` from the [latest release](../../releases/latest).
+1. Download `TrackBatMon.exe` from the [latest release](../../releases/latest).
 2. Put it in its own folder and run it.
 
 Settings are stored in `TrackerBatteryMonitor.json` next to the executable. To update, replace the `.exe` and keep the `.json`.
