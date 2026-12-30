@@ -10,7 +10,7 @@
 - Battery level, remaining playtime and time to full for every device
 - Works with SteamVR closed: reads trackers directly over USB while they charge
 - Measures real playtime and charging time per device
-- Battery condition, manufacturer date, firmware and charging limits
+- Battery condition, type and capacity, manufacturer date, firmware and charging limits
 - Optional notification when all trackers are charged
 - Portable: a single `.exe`, no installer, no network access
 

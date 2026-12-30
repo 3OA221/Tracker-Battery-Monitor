@@ -20,7 +20,7 @@ using Path = System.Windows.Shapes.Path;
 
 [assembly: AssemblyTitle("Tracker Battery Monitor")]
 [assembly: AssemblyProduct("Tracker Battery Monitor")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 // Shown in the .exe's Properties. The font asks for this line, nothing else in here is someone else's work.
 [assembly: AssemblyCopyright("Geist font: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font), SIL Open Font License 1.1, https://openfontlicense.org")]
 
@@ -89,7 +89,7 @@ namespace TBM
         }
 
         public const string Cross = "M4 4 14 14M14 4 4 14", Dash = "M4 9H14", Info = "M9 1.5A7.5 7.5 0 1 1 9 16.5A7.5 7.5 0 1 1 9 1.5M9 8.3V12.6M9 5.4V5.5", More = "M7 4.5 11.5 9 7 13.5", Back = "M4 3.8V7.3H7.5M4.3 7.1A5.6 5.6 0 1 1 3.7 10.6",
-            Before = "M11 4.5 6.5 9 11 13.5", YearBefore = "M8.5 4.5 4 9 8.500 13.5M13.5 4.5 9 9 13.5 13.5", YearAfter = "M4.5 4.5 9 9 4.5 13.5M9.5 4.5 14 9 9.5 13.5", Month = "M3 4.5H15V15H3ZM3 8H15M6 2.5V5.5M12 2.5V5.5";
+            Before = "M11 4.5 6.5 9 11 13.5", YearBefore = "M8.5 4.5 4 9 8.500 13.5M13.5 4.5 9 9 13.5 13.5", YearAfter = "M4.5 4.5 9 9 4.5 13.5M9.5 4.5 14 9 9.5 13.5", Month = "M3 4.5H15V15H3ZM3 8H15M6 2.5V5.5M12 2.5V5.5", Tune = "M2.5 5.5H9.5M13.5 5.5H15.5M11.5 3.5A2 2 0 1 1 11.5 7.5A2 2 0 1 1 11.5 3.5M2.5 12.5H4.5M8.5 12.5H15.5M6.5 10.5A2 2 0 1 1 6.5 14.5A2 2 0 1 1 6.5 10.5";
 
         // Clicking into a field, or tabbing to it, selects all of it, so typing replaces it. A second click in a name puts the cursor there.
         public static TextBox Field(string name, bool number = false)
@@ -213,14 +213,19 @@ namespace TBM
             { "Battery", "Read from the device itself. With a ~ it's an estimate." },
             { "Time left", "Playtime until it shuts off, based on how long its full charge lasts." },
             { "To full", "Charging time until 100%, based on how long its full charge takes." },
-            { "Full charge lasts", "Playtime from 100% until it shuts off. Type your own time, and the arrow brings back the app's: measured if it can, otherwise worked out from the model and its age." },
-            { "Full charge takes", "Charging time from where it shuts off up to 100%. Measured by the app once it can, until then what the maker says or the speed of a VIVE Tracker 3.0 on a PC." },
-            { "Shuts off at", "The charge at which the device turns itself off. Usually 5 to 7% when it's new, and around 15% for older trackers. Set it to what you see yourself, and the arrow brings back the app's guess." },
+            { "Full charge lasts", "Playtime from 100% until it shuts off. Blue means the app measured it in VR. You can type your own time, and the next measurement replaces it. The arrow brings back the app's." },
+            { "Full charge takes", "Charging time from where it shuts off up to 100%. Blue means the app measured it. Until then it's what the maker says, or the speed of a VIVE Tracker 3.0 on a PC." },
+            { "Shuts off at", "The charge at which the device turns itself off. Usually 5 to 7% when it's new, and 13 to 15% after a few years. Set it to what you see yourself, and the arrow brings back the app's guess." },
             { "Measured playtime", "How long a full charge really lasts, measured by the app: the level before you play, the time you played from SteamVR's log, and the level when you plug it in again. Open the app before and after playing, and once while playing if you want it exact." },
             { "Measured charging", "How long a full charge really takes, measured by the app. Keep it open while charging, or open it twice with at least 15% in between." },
-            { "Battery condition", "How long a full charge lasts now, compared to when it was new." },
+            { "Battery condition", "How long a full charge lasts now, compared to a new one." },
+            { "New one lasts", "Playtime of a brand new one with a full charge, as the maker states it." },
+            { "Battery type", "The kind of battery inside. Lithium-ion ones are built in, so changing one means opening the device." },
+            { "Battery capacity", "How much the battery holds when it's new. Look for the same number when you buy a replacement." },
             { "Loses per year", "The playtime it has lost since it was new, divided by its age. Shown once it's a year old." },
             { "Full charge in a year", "How long a full charge should last a year from now, if it keeps losing the same amount." },
+            { "Manufacturer Date", "The day the tracker was put together at the factory. It's stored in the tracker, and SteamVR keeps a copy that the app reads." },
+            { "Pick a date", "This device doesn't report a date, so pick it yourself. The day you bought it is close enough. The app uses it to work out how long a full charge lasts." },
             { "Model", "The name it gives itself in SteamVR." },
             { "Dongle ID", "The USB receiver it last connected to, from SteamVR's log." },
             { "Firmware", "The date of the software on it. The app can only read this over a USB cable." },
@@ -228,13 +233,14 @@ namespace TBM
         };
 
         static readonly string[] Care = {
-                "Batteries wear out fastest when they sit full or get warm. Charge your trackers for the next session, but don't store them full.",
-                "If you won't play for a while, switch them off partly charged. Around half is ideal for a long break, with a top-up every six months or so.",
-                "Charging a little and often is easier on them than running them empty." },
+                "What wears a battery most is sitting full, especially somewhere warm. A year at 100% costs it about 20% of its playtime, a year at 40% only about 4%.",
+                "For a break of a few weeks, leave your devices at around 80%. For half a year or longer, around 50% is better. Switch them off, and top them up every six months or so.",
+                "Charging often does no harm. Topping up at 40% is easier on a battery than running it empty first." },
             Know = {
-                "Time left counts down to the point where a device shuts itself off, which comes earlier as it ages. You can adjust that point in its details.",
-                "A tracker that dies while it still shows plenty of charge has a worn battery and is due for a replacement.",
-                "The app can learn your real playtime and charging time. Have it open before and after you play, and while you charge.",
+                "Devices switch off before they reach 0%: new ones at 5 to 7%, older ones at 13 to 15%. Time left already counts down to that point, and you can change it in the advanced details.",
+                "A tracker that dies above 20% has a worn battery and is due for a replacement.",
+                "A VIVE Tracker 3.0 loses about 20 minutes of playtime a year. New it lasts up to 7h 30m, after five years around 5h 50m.",
+                "The app learns your real times, shown in blue. Have it open before and after you play, and for at least 20 minutes while you charge.",
                 "A ~ marks an estimate. Controllers can only be read in SteamVR, so while it's closed the app works out their charge from your last session.",
                 "Not seen means a device is off or out of reach. Start SteamVR, or plug the tracker into your PC." };
 
@@ -353,10 +359,10 @@ namespace TBM
             Dev(r.Id).Name = name == "" ? null : name; Save(); Refresh();
         }
 
-        Border Sheet(string title, FrameworkElement icon, UIElement body, double width, Func<Action> close)
+        Border Sheet(string title, FrameworkElement icon, UIElement body, double width, Func<Action> close, Button extra = null)
         {
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 18), Background = Brushes.Transparent };
-            var x = Look.Glyph(Look.Cross, "Close", () => close()()); DockPanel.SetDock(x, Dock.Right); top.Children.Add(x);
+            var x = Look.Glyph(Look.Cross, "Close", () => close()()); DockPanel.SetDock(x, Dock.Right); top.Children.Add(x); if (extra != null) { DockPanel.SetDock(extra, Dock.Right); top.Children.Add(extra); }
             if (icon != null) { icon.Margin = new Thickness(0, 0, 11, 0); top.Children.Add(icon); }
             if (title != null) top.Children.Add(Look.T(title, Look.Ink, 17, true));
             var p = new StackPanel { Margin = new Thickness(26, 20, 18, 26) }; p.Children.Add(top); p.Children.Add(body);
@@ -386,25 +392,24 @@ namespace TBM
             return Sheet("Choose an icon", null, g, 560, close);
         }
 
-        // A thin line between groups.
-        static void Gap(Grid g) { int n = g.RowDefinitions.Count; g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(25) }); var l = new Border { Height = 1, Background = Look.Line }; Grid.SetColumnSpan(l, 2); Put(g, l, 0, n); }
-        static Grid Table(double right) { var g = new Grid { Margin = new Thickness(0, 0, 6, 0) }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(right) }); return g; }
-        // Only the label shows the note, beside the value so it covers neither.
-        static void Add(Grid g, string label, FrameworkElement value, string tip)
+        // Two columns, each value under its label. Only the label shows the note, beside the value so it covers neither.
+        static Grid Pairs() { var g = new Grid { Margin = new Thickness(0, 0, 6, -16) }; foreach (double x in new[] { 1.0, 0, 1 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = x == 0 ? new GridLength(24) : new GridLength(1, GridUnitType.Star) }); return g; }
+        static void Add(Grid g, string label, FrameworkElement value, bool tall)
         {
-            int n = g.RowDefinitions.Count; g.RowDefinitions.Add(new RowDefinition { MinHeight = 33 });
-            TextBlock t = Look.T(label, Look.Soft); 
-            var line = new Border { Background = Brushes.Transparent, ToolTip = tip, HorizontalAlignment = HorizontalAlignment.Left, Child = t }; AutomationProperties.SetHelpText(value, tip); ToolTipService.SetPlacementTarget(line, value); if (!(value is TextBox)) value.HorizontalAlignment = HorizontalAlignment.Left;
+            int n = g.Children.Count; if (n % 2 == 0) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            string tip = Tips[label == "Manufacturer Date" && value is Panel ? "Pick a date" : label]; TextBlock t = Look.T(label, Look.Soft, 13); value.HorizontalAlignment = HorizontalAlignment.Left;
+            var line = new Border { Background = Brushes.Transparent, ToolTip = tip, HorizontalAlignment = HorizontalAlignment.Left, Child = t }; AutomationProperties.SetHelpText(value, tip); ToolTipService.SetPlacementTarget(line, value);
             line.MouseEnter += (s, e) => t.Foreground = Look.Ink; line.MouseLeave += (s, e) => t.Foreground = Look.Soft;
-            Put(g, line, 0, n); Put(g, value, 1, n);
+            var cell = new StackPanel { Margin = new Thickness(0, 0, 0, 16) }; cell.Children.Add(line); cell.Children.Add(new Border { Height = tall ? 32 : 22, Margin = new Thickness(0, 4, 0, 0), Child = value });
+            Put(g, cell, n % 2 * 2, n / 2);
         }
 
+        bool advanced; // stays open for the next device, while the app runs
         public Border DetailsSheet(string id, Func<Action> close)
         {
-            Saved d = Dev(id); var g = Table(200); Action fill = null;
+            Saved d = Dev(id); Grid g = Pairs(), battery = Pairs(), device = Pairs(); Action fill = null;
             TextBox shut = Look.Field("Shuts off at, percent", true); shut.MaxLength = 2;
-            var values = new List<TextBlock>();
-            var read = Look.T("", Look.Ink); read.Margin = new Thickness(11, 0, 0, 0);
+            var values = new Dictionary<string, TextBlock>(); var read = Look.T("", Look.Ink);
             // Same box as a field. The arrow is grey while there is nothing to bring back.
             Func<Panel, string, string, Action, Path> reset = (p, label, note, clear) =>
             {
@@ -412,28 +417,23 @@ namespace TBM
                 b.Width = b.Height = 32; b.BorderBrush = Look.Box; b.BorderThickness = new Thickness(1); b.Margin = new Thickness(p.Children[p.Children.Count - 1] is Button ? 8 : 2, 0, 0, 0); p.Children.Add(b); return (Path)b.Content;
             };
             const string own = "Back to the app's own"; Path resetMade = null; TextBlock made = Look.T("", Look.Ink);
-            if (d.MadeRead) Add(g, "Manufacturer Date", read, "The day the tracker was put together at the factory. It's stored in the tracker, and SteamVR keeps a copy that the app reads.");
-            else
+            FrameworkElement day = read;
+            if (!d.MadeRead)
             {
                 var inside = new DockPanel(); Path small = Look.Lines(Look.Month, 18, 1.4, Look.Soft); DockPanel.SetDock(small, Dock.Right); inside.Children.Add(small); inside.Children.Add(made);
                 Button date = Look.Button(inside, Look.Ink, new Thickness(10, 0, 8, 0), () => { }); date.Width = 158; date.Height = 32; date.HorizontalContentAlignment = HorizontalAlignment.Stretch; date.BorderBrush = Look.Box; date.BorderThickness = new Thickness(1); AutomationProperties.SetName(date, "Manufacturer Date");
-                var pick = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) }; pick.Children.Add(date);
-                resetMade = reset(pick, "Manufacturer Date", "Clear the date", () => d.Made = null);
-                pick.Children.Add(Look.Calendar(date, () => Calc.Made(d), day => { d.Made = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); Save(); Refresh(); fill(); }));
-                Add(g, "Manufacturer Date", pick, "This device doesn't report a date, so pick it yourself. The day you bought it is close enough. The app uses it to work out how long a full charge lasts.");
+                var pick = new StackPanel { Orientation = Orientation.Horizontal }; pick.Children.Add(date); day = pick;
+                resetMade = reset(pick, "Manufacturer Date", "Clear the date", () => { d.Made = null; Own.Follow(d, DateTime.Now); });
+                pick.Children.Add(Look.Calendar(date, () => Calc.Made(d), at => { d.Made = at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); Own.Follow(d, DateTime.Now); Save(); Refresh(); fill(); }));
             }
-            Action<string> line = label =>
-            {
-                var t = Look.T("", Look.Ink); t.Margin = new Thickness(11, 0, 0, 0); values.Add(t);
-                int isNew, wears; Add(g, label, t, Tips[label] + (label == "Battery condition" && Calc.Spec(d, out isNew, out wears) ? " A new one lasts about " + Calc.Time(isNew) + "." : ""));
-            };
+            Action<Grid, string, bool> line = (to, label, tall) => Add(to, label, values[label] = Look.T("", Look.Ink), tall);
             TextBox h = Look.Field("Full charge lasts, hours", true), min = Look.Field("Full charge lasts, minutes", true); h.MaxLength = min.MaxLength = 2;
             Action setLife = () =>
             {
                 int a, b; string hours = h.Text.Trim(), minutes = min.Text.Trim();
                 if (!Look.Typed(h) && !Look.Typed(min)) return;
                 if (hours + minutes == "") d.Life = null;
-                else if (int.TryParse(hours == "" ? "0" : hours, out a) && int.TryParse(minutes == "" ? "0" : minutes, out b) && a >= 0 && a <= 50 && b >= 0 && b < 60 && a * 60 + b >= 30 && a * 60 + b != Calc.Life(d, DateTime.Now)) d.Life = a * 60 + b;
+                else if (int.TryParse(hours == "" ? "0" : hours, out a) && int.TryParse(minutes == "" ? "0" : minutes, out b) && a >= 0 && a <= 50 && b >= 0 && b < 60 && a * 60 + b >= 30 && a * 60 + b != Calc.Life(d, DateTime.Now)) { d.Life = a * 60 + b; d.LifeAt = d.OwnLife.HasValue ? Own.Text(DateTime.Now) : null; }
                 Save(); Refresh(); fill();
             };
             foreach (TextBox t in new[] { h, min })
@@ -442,19 +442,10 @@ namespace TBM
                 me.LostKeyboardFocus += (s, e) => { if (e.NewFocus != other) setLife(); }; // wait until both halves are typed
                 me.KeyDown += (s, e) => { if (e.Key == Key.Enter) { setLife(); Look.Leave(me); } };
             }
-            var lasts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) }; lasts.Children.Add(h); lasts.Children.Add(Unit("h")); lasts.Children.Add(min); lasts.Children.Add(Unit("m"));
-            Path resetLife = reset(lasts, "Full charge lasts", own, () => d.Life = null); Add(g, "Full charge lasts", lasts, Tips["Full charge lasts"]);
-            line("Full charge takes");
-            Action<int?> shutAt = v =>
-            {
-                int before = Calc.Shut(d, DateTime.Now); d.Shut = v;
-                int after = Calc.Shut(d, DateTime.Now);
-                if (after != before) // what was measured now covers a different stretch
-                {
-                    if (d.OwnLife.HasValue) d.OwnLife = Calc.Five(d.OwnLife.Value * (100.0 - after) / (100 - before));
-                    if (d.OwnTake.HasValue) d.OwnTake = Calc.Five(d.OwnTake.Value * (100.0 - after) / (100 - before));
-                }
-            };
+            var lasts = new StackPanel { Orientation = Orientation.Horizontal }; lasts.Children.Add(h); lasts.Children.Add(Unit("h")); lasts.Children.Add(min); lasts.Children.Add(Unit("m"));
+            Path resetLife = reset(lasts, "Full charge lasts", own, () => d.Life = null); Add(g, "Full charge lasts", lasts, true);
+            line(g, "New one lasts", true); line(g, "Battery condition", false); line(g, "Full charge takes", false); Add(g, "Manufacturer Date", day, !d.MadeRead); line(g, "Battery type", !d.MadeRead);
+            Action<int?> shutAt = v => { d.Shut = v; Own.Follow(d, DateTime.Now); };
             Action setShut = () =>
             {
                 int v; string text = shut.Text.Trim(); if (!Look.Typed(shut)) return;
@@ -462,28 +453,34 @@ namespace TBM
                 Save(); Refresh(); fill();
             };
             shut.LostKeyboardFocus += (s, e) => setShut(); shut.KeyDown += (s, e) => { if (e.Key == Key.Enter) { setShut(); Look.Leave(shut); } };
-            var off = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) }; off.Children.Add(shut); off.Children.Add(Unit("%"));
-            Path resetShut = reset(off, "Shuts off at", own, () => shutAt(null)); Add(g, "Shuts off at", off, Tips["Shuts off at"]);
-            foreach (string label in new[] { "", "Measured playtime", "Measured charging", "", "Battery condition", "Loses per year", "Full charge in a year", "", "Model", "Dongle ID", "Firmware", "Charging limits" })
-                if (label == "") Gap(g); else line(label);
+            var off = new StackPanel { Orientation = Orientation.Horizontal }; off.Children.Add(shut); off.Children.Add(Unit("%"));
+            Path resetShut = reset(off, "Shuts off at", own, () => shutAt(null)); Add(battery, "Shuts off at", off, true); line(battery, "Battery capacity", true);
+            foreach (string label in new[] { "Measured playtime", "Measured charging", "Loses per year", "Full charge in a year" }) line(battery, label, false);
+            foreach (string label in new[] { "Model", "Firmware", "Dongle ID", "Charging limits" }) line(device, label, false);
+            // The rest unfolds below, and the top of the window stays where it is.
+            var rest = new StackPanel(); Button more = null; Border one = Split(), two = Split(); one.Margin = two.Margin = new Thickness(0, 18, 6, 18); rest.Children.Add(one); rest.Children.Add(battery); rest.Children.Add(two); rest.Children.Add(device);
+            Action unfold = () => { rest.Visibility = advanced ? Visibility.Visible : Visibility.Collapsed; more.Background = advanced ? Look.Press : Brushes.Transparent; };
+            more = Look.Glyph(Look.Tune, "Advanced details", () => { advanced = !advanced; unfold(); }); unfold();
+            var all = new StackPanel(); all.Children.Add(g); all.Children.Add(rest);
             fill = () =>
             {
                 DateTime now = DateTime.Now, m; DateTime? at = Calc.Made(d); int life = Calc.Life(d, now), fresh, wear; double? loss = Calc.LossPerYear(d, now);
                 read.Text = at.HasValue ? at.Value.ToString("d MMM yyyy", CultureInfo.InvariantCulture) : ""; made.Text = at.HasValue ? read.Text : "Pick a date"; made.Foreground = at.HasValue ? Look.Ink : Look.Soft; Look.Fill(shut, Calc.Shut(d, now).ToString()); Look.Fill(h, (life / 60).ToString()); Look.Fill(min, (life % 60).ToString());
-                string[] v = {
-                    Calc.Swaps(d) ? "–" : (d.OwnTake.HasValue ? "" : "~") + Calc.Time(Calc.Take(d, now)),
-                    d.OwnLife.HasValue ? Calc.Time(d.OwnLife.Value) : "Not yet", d.OwnTake.HasValue ? Calc.Time(d.OwnTake.Value) : "Not yet",
-                    Calc.Spec(d, out fresh, out wear) ? Math.Min(100, life * 100 / fresh) + "%" : "–",
-                    loss.HasValue ? "~" + Math.Round(loss.Value) + " min" : "–", loss.HasValue ? "~" + Calc.Time(Math.Max(0, Calc.Five(life - loss.Value))) : "–",
-                    d.Model ?? "–", d.Dongle ?? "–", DateTime.TryParseExact(d.Firmware, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out m) ? m.ToString("MMMM yyyy", CultureInfo.InvariantCulture) : "–", d.Limits ?? "–" };
-                for (int i = 0; i < v.Length; i++) values[i].Text = v[i];
+                values["Full charge takes"].Text = Calc.Swaps(d) ? "–" : (d.OwnTake.HasValue ? "" : "~") + Calc.Time(Calc.Take(d, now));
+                values["Measured playtime"].Text = d.OwnLife.HasValue ? Calc.Time(d.OwnLife.Value) : "Not yet"; values["Measured charging"].Text = d.OwnTake.HasValue ? Calc.Time(d.OwnTake.Value) : "Not yet";
+                bool known = Calc.Spec(d, out fresh, out wear); values["New one lasts"].Text = known ? Calc.Time(fresh) : "–"; values["Battery condition"].Text = known ? Math.Min(100, life * 100 / fresh) + "%" : "–";
+                int? holds = Calc.Holds(d); values["Battery type"].Text = Calc.Type(d) ?? "–"; values["Battery capacity"].Text = holds.HasValue ? holds + " mAh" : "–";
+                values["Loses per year"].Text = loss.HasValue ? "~" + Math.Round(loss.Value) + " min" : "–"; values["Full charge in a year"].Text = loss.HasValue ? "~" + Calc.Time(Math.Max(0, Calc.Five(life - loss.Value))) : "–";
+                values["Model"].Text = d.Model ?? "–"; values["Dongle ID"].Text = d.Dongle ?? "–"; values["Charging limits"].Text = d.Limits ?? "–";
+                values["Firmware"].Text = DateTime.TryParseExact(d.Firmware, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out m) ? m.ToString("MMMM yyyy", CultureInfo.InvariantCulture) : "–";
+                h.Foreground = min.Foreground = d.OwnLife.HasValue && !d.Life.HasValue ? Look.Blue : Look.Ink; values["Full charge takes"].Foreground = d.OwnTake.HasValue && !Calc.Swaps(d) ? Look.Blue : Look.Ink; // measured
                 if (resetMade != null) resetMade.Stroke = at.HasValue ? Look.Ink : Look.Soft;
                 resetLife.Stroke = d.Life.HasValue ? Look.Ink : Look.Soft; resetShut.Stroke = d.Shut.HasValue ? Look.Ink : Look.Soft;
             };
             fill();
             // Not while a field is being typed in, and no longer once the pop-up is closed.
-            shown = () => { if (PresentationSource.FromVisual(g) == null) shown = null; else if (!(g.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox)) fill(); };
-            return Sheet(Title(id), Look.Icon(Icons.For(d), 26), g, 460, close);
+            shown = () => { if (PresentationSource.FromVisual(all) == null) shown = null; else if (!(all.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox)) fill(); };
+            return Sheet(Title(id), Look.Icon(Icons.For(d), 26), all, 480, close, more);
         }
 
         static TextBlock Unit(string u) { var t = Look.T(u, Look.Text); t.Margin = new Thickness(6, 0, 7, 0); return t; }
@@ -525,7 +522,15 @@ namespace TBM
                 open = d; d.Show();
                 if (stays && spot.HasValue && MonitorFromWindow(new WindowInteropHelper(d).Handle, 0) == IntPtr.Zero) // that screen is gone
                 { spot = null; d.Left = w.Left + (w.ActualWidth - d.ActualWidth) / 2; d.Top = w.Top + (w.ActualHeight - d.ActualHeight) / 2; }
-                if (stays) d.LocationChanged += (s, e) => spot = new Point(d.Left, d.Top);
+                bool fitting = false; if (stays) d.LocationChanged += (s, e) => { if (!fitting) spot = new Point(d.Left, d.Top); };
+                Action fit = () => // unfolded near the bottom of the screen, it moves up to stay on it
+                {
+                    var src = PresentationSource.FromVisual(d); if (src == null) return;
+                    System.Drawing.Rectangle area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(d).Handle).WorkingArea; Matrix m = src.CompositionTarget.TransformFromDevice;
+                    double top = area.Top * m.M22, over = d.Top + d.ActualHeight - area.Bottom * m.M22; if (over <= 0) return;
+                    fitting = true; d.Top = Math.Max(top, d.Top - over); fitting = false;
+                };
+                if (stays) { fit(); d.SizeChanged += (s, e) => fit(); }
                 return d.Close;
             };
             // A name still being typed is saved too.

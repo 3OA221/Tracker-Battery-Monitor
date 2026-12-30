@@ -19,9 +19,9 @@ namespace TBM
     {
         [ScriptIgnore] public string Limits; // read again at every start
         public string Name, Icon, Model, Made, Dongle, Firmware, LevelAt;
-        public int? Life, Take, Shut, Level; // Life and Shut: typed by the user. Take: no longer typed, but a saved one counts until the app has measured its own
+        public int? Life, Take, Shut, Level; // Life and Shut: typed by the user, Life until it is measured. Take: no longer typed, but a saved one counts until the app has measured its own
         public bool OnCable; // at the last reading
-        public int? OwnLife, OwnTake, DrainLevel, ChargeLevel; public string DrainAt, ChargeAt; public bool DrainOnCable; // see Own
+        public int? OwnLife, OwnTake, OwnShut, DrainLevel, ChargeLevel; public string LifeAt, DrainAt, ChargeAt; public bool DrainOnCable; // see Own
         [ScriptIgnore] public bool MadeRead; // the date comes from the device itself, so it is not editable
     }
 
@@ -37,7 +37,11 @@ namespace TBM
             try
             {
                 Store s = new JavaScriptSerializer().Deserialize<Store>(text);
-                if (s != null && s.Devices != null && !s.Devices.ContainsValue(null)) return s;
+                if (s != null && s.Devices != null && !s.Devices.ContainsValue(null))
+                {
+                    foreach (Saved d in s.Devices.Values) { Own.Follow(d, DateTime.Now); if (d.OwnLife.HasValue && d.LifeAt == null) d.Life = null; } // 1.0 let a typed time hide the measured one
+                    return s;
+                }
             }
             catch (Exception) { } // a value of the wrong kind throws nearly anything
             File.Copy(path, path + ".bad", true); // never overwrite a file we could not read
@@ -73,29 +77,29 @@ namespace TBM
     {
         public const int FullAt = 98;
 
-        // Where it shuts off. New trackers and controllers hold out until 5 to 7%, older trackers give up around 15%.
+        // Where it shuts off. New devices hold out until 5 to 7%. After a few years trackers give up around 15% and controllers around 13%.
         public static int Shut(Saved d, DateTime now)
         {
             if (d.Shut.HasValue) return d.Shut.Value;
             DateTime? made = Made(d);
-            return Reader.IsTracker(d) && made.HasValue && Years(made.Value, now) >= 3 ? 15 : 6;
+            return !made.HasValue || Years(made.Value, now) < 3 || Swaps(d) ? 6 : Reader.IsTracker(d) ? 15 : 13;
         }
 
-        class New { public string Name, Icon; public int Life, Wear, Charge; public bool AA; }
-        // Minutes a full charge lasts when new, minutes lost per year, and minutes from 0 to 100% on a PC if the maker says so. First match on the model's name wins.
+        class New { public string Name, Icon; public int Life, Wear, Charge, Holds; public bool AA; }
+        // Minutes a full charge lasts when new, minutes lost per year, minutes from 0 to 100% on a PC if the maker says so, and the mAh its battery holds if that is known. First match on the model's name wins.
         // Wear is worked out from our own two kinds of devices: 4% a year for trackers, less for the Index. The rest borrows the 4%.
         static readonly New[] Specs = {
-            new New { Name = "tracker 3.0", Icon = "vive-tracker-3", Life = 450, Wear = 18 },            // HTC: up to 7.5 h
+            new New { Name = "tracker 3.0", Icon = "vive-tracker-3", Life = 450, Wear = 18, Holds = 740 }, // HTC: up to 7.5 h, 740 mAh
             new New { Name = "ultimate", Icon = "vive-ultimate", Life = 420, Wear = 17, Charge = 192 },  // HTC: up to 7 h, 3.2 h on 5 V 1 A
             new New { Name = "vive tracker", Icon = "vive-tracker-2", Life = 240, Wear = 10, Charge = 180 }, // HTC on the 2.0: 4 h, 3 h on a PC. The 1.0 has the same battery
             new New { Name = "vive. tracker", Icon = "vive-tracker", Life = 240, Wear = 10, Charge = 180 },
             new New { Name = "tundra", Icon = "tundra", Life = 540, Wear = 22 },                         // Tundra's manual: 9 h on average
             new New { Name = "slime", Icon = "slimevr", Life = 750, Wear = 30 },                         // SlimeVR: 10 to 15 h
             new New { Name = "haritora", Icon = "haritorax", Life = 3000, Wear = 120 },                  // Shiftall on the HaritoraX 2: 50 h without its LiDAR
-            new New { Name = "pico motion", Icon = "pico-motion", Life = 1500, Wear = 60 },              // PICO: 25 h
-            new New { Name = "index", Icon = "index-", Life = 420, Wear = 7 },                           // Valve: 7+ h
-            new New { Name = "vive controller", Icon = "vive-wand", Life = 360, Wear = 14 },             // shops and iFixit: about 6 h
-            new New { Name = "vive. controller", Life = 360, Wear = 14 },
+            new New { Name = "pico motion", Icon = "pico-motion", Life = 1500, Wear = 60, Holds = 220 }, // PICO: 25 h, 220 mAh
+            new New { Name = "index", Icon = "index-", Life = 420, Wear = 7, Holds = 1100 },             // Valve: 7+ h. iFixit: 1100 mAh
+            new New { Name = "vive controller", Icon = "vive-wand", Life = 360, Wear = 14, Holds = 960 }, // shops and iFixit: about 6 h, 960 mAh
+            new New { Name = "vive. controller", Life = 360, Wear = 14, Holds = 960 },
             new New { Name = "frame", Icon = "frame-", Life = 2400, AA = true },                         // Valve: about 40 h on one AA
             new New { Name = "quest pro" },                                                              // built-in battery, not looked up
             new New { Name = "quest", Icon = "touch-", Life = 1800, AA = true } };                       // reviews: about 30 h on one AA
@@ -114,6 +118,9 @@ namespace TBM
 
         // Runs on an AA battery, so there is nothing to charge.
         public static bool Swaps(Saved d) { New n = Find(d); return n != null && n.AA; }
+
+        public static string Type(Saved d) { New n = Find(d); return n == null ? null : n.AA ? "AA, replaceable" : "Lithium-ion"; }
+        public static int? Holds(Saved d) { New n = Find(d); return n == null || n.Holds == 0 ? (int?)null : n.Holds; }
 
         public static DateTime? Made(Saved d)
         {
@@ -169,8 +176,18 @@ namespace TBM
         public static string Text(DateTime t) { return t.ToString("s", CultureInfo.InvariantCulture); }
         public static DateTime? Time(string s) { DateTime t; return DateTime.TryParseExact(s, "s", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? t : (DateTime?)null; }
 
+        // Measured times run from 100% to where it shuts off, so they change along with that point.
+        public static void Follow(Saved s, DateTime now)
+        {
+            int shut = Calc.Shut(s, now), was = s.OwnShut ?? (!s.Shut.HasValue && shut == 13 ? 6 : shut); // 1.0 didn't keep it and took 6% for every controller
+            s.OwnShut = shut; if (was == shut) return;
+            if (s.OwnLife.HasValue) s.OwnLife = Calc.Five(s.OwnLife.Value * (100.0 - shut) / (100 - was));
+            if (s.OwnTake.HasValue) s.OwnTake = Calc.Five(s.OwnTake.Value * (100.0 - shut) / (100 - was));
+        }
+
         public static void Learn(Saved s, Reading r, DateTime now, DateTime? plugged, Session log)
         {
+            Follow(s, now);
             Playtime(s, r, now, plugged, log);
             if (r.Charging || !s.DrainLevel.HasValue || s.DrainOnCable || r.Level > s.DrainLevel || (log != null && Time(s.DrainAt) < log.Start)) { s.DrainLevel = r.Level; s.DrainAt = Text(now); s.DrainOnCable = r.Charging; }
             Charge(s, r, now, plugged);
@@ -191,7 +208,9 @@ namespace TBM
             double played = log.Played(at.Value, end), drop = from - to;
             if (played < 20 || drop < 10) return;
             int fresh, wear, life = Calc.Five(played * (100 - shut) / drop); bool known = Calc.Spec(s, out fresh, out wear);
-            if (life >= (known ? fresh * 0.3 : 60) && life <= (known ? fresh * 1.2 : 1440)) s.OwnLife = life; // anything else means a charge nobody saw
+            if (life < (known ? fresh * 0.3 : 60) || life > (known ? fresh * 1.2 : 1440)) return; // a charge nobody saw
+            s.OwnLife = life;
+            if (!(Time(s.LifeAt) >= log.Start)) s.Life = null; // a typed time makes way, unless it corrects this very session
         }
 
         static void Charge(Saved s, Reading r, DateTime now, DateTime? plugged)
