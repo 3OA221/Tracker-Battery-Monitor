@@ -15,8 +15,6 @@
 - Optional notification when all trackers are charged
 - Portable: a single `.exe`, no installer, no network access
 
-<img src="docs/details.png" width="480" alt="Details of a tracker with the advanced part unfolded, measured times in blue">
-
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
